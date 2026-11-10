@@ -96,6 +96,3 @@ LCEReborn Live — независимый сетевой сервис для PC-
 
 - [@kkerneldev](https://github.com/kkerneldev)
 
-## Участники
-
-- [@kkerneldev](https://github.com/kkerneldev)

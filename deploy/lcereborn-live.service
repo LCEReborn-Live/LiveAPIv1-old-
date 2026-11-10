@@ -1,0 +1,23 @@
+[Unit]
+Description=LCEReborn Live API
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=lcereborn-live
+WorkingDirectory=/opt/lcereborn-live
+Environment=PATH=/opt/lcereborn-node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=/etc/lcereborn-live.env
+ExecStart=/usr/bin/env node /opt/lcereborn-live/src/server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

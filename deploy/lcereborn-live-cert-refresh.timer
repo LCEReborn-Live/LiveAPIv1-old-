@@ -1,0 +1,10 @@
+[Unit]
+Description=Check LCEReborn Live relay certificate for renewal
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=12h
+Unit=lcereborn-live-cert-refresh.service
+
+[Install]
+WantedBy=timers.target

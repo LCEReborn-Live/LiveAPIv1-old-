@@ -1,0 +1,7 @@
+[Unit]
+Description=Refresh LCEReborn Live relay certificate when Caddy renews it
+After=lcereborn-live.service caddy.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'cmp -s /var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/api.kerneldev.qzz.io/api.kerneldev.qzz.io.crt /run/credentials/lcereborn-live.service/relay.crt || /usr/bin/systemctl try-restart lcereborn-live.service'

@@ -1,0 +1,19 @@
+# Local state and credentials
+data/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+*.pem
+!test/fixtures/*.pem
+*.key
+*.p12
+*.pfx
+node_modules/
+
+# Local deployment artifacts
+deploy/*.tar.gz
+deploy/.smoke-identity.json
+ssh_known_hosts

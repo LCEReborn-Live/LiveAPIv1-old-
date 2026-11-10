@@ -1,0 +1,4 @@
+# Replace api.example.com after its DNS A record points to this server.
+api.example.com {
+    reverse_proxy 127.0.0.1:8080
+}

@@ -91,3 +91,11 @@ LCEReborn Live — независимый сетевой сервис для PC-
 Для локальной сети задайте `LIVE_HOST=0.0.0.0`. Для публичного доступа настройте HTTPS-прокси и `LIVE_WEB_ORIGINS`. Примеры конфигурации systemd, Caddy и переменных окружения находятся в `deploy/`. Не добавляйте в Git production-базу, реальные файлы окружения или приватные TLS-ключи.
 
 Запуск тестов: `npm test`.
+
+## Contributors
+
+- [@kkerneldev](https://github.com/kkerneldev)
+
+## Участники
+
+- [@kkerneldev](https://github.com/kkerneldev)

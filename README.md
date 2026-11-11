@@ -64,7 +64,7 @@ A public relay must have TLS certificate and key paths configured. Do not expose
 
 Authenticated endpoints use `Authorization: Bearer <token>`. New clients should use the `/v1` prefix; unprefixed routes remain available for compatibility.
 
-The API includes endpoints for health checks, account sessions and browser device authorization, profiles and presence, friend requests, published worlds, leaderboards, and relay rooms. World publication accepts optional `matchmaking` metadata (`enabled`, `mini_game_id`, and filter IDs/values); `GET /v1/servers` includes it for compatible clients. See `src/server.js` for the route handlers and request shapes.
+The API includes endpoints for health checks, account sessions and browser device authorization, profiles and presence, friend requests, published worlds, leaderboards, and relay rooms. World publication accepts optional `matchmaking` metadata (`enabled`, `mini_game_id`, and filter IDs/values); `GET /v1/servers` includes it for compatible clients. See the [client API integration guide](docs/client-api.md) for Android, Linux and other native ports, including request shapes and the relay handshake.
 
 ## Deployment
 

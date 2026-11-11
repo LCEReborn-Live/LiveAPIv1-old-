@@ -1,0 +1,71 @@
+# Live API integration guide
+
+This guide describes the current HTTP and TCP contract for an independent LCEReborn client, including Android and Linux ports. The API coordinates accounts, friends, presence, world discovery and relay access. Game packets still use the LCEReborn game protocol; an API client alone cannot play in a world.
+
+Base URL: `https://api.kerneldev.qzz.io/v1`. Use HTTPS, JSON request bodies (`Content-Type: application/json`), and `Authorization: Bearer <token>` on protected endpoints. Responses are JSON except PNG downloads and the event stream. Error responses have the form `{"error":"message"}`; inspect both the HTTP status and this field. The `/v1` prefix is recommended; unprefixed paths currently work for compatibility. A browser app on another origin needs that origin added to the server's `LIVE_WEB_ORIGINS`; native apps do not use CORS.
+
+## Sign in from a native client
+
+Use the browser authorization flow so the client never handles the account password:
+
+1. `POST /device/start` with `{}`. The `201` response contains `device_code`, `user_code`, `expires_in` (300 seconds) and `interval` (3 seconds).
+2. Open `https://api.kerneldev.qzz.io/authorize` in the system browser and show the `user_code` in the app. The player signs in or creates an account there, compares the code, and approves. The site calls `POST /device/authorize` with `{"user_code":"...","allow":true}` using its own account token.
+3. Poll `POST /device/token` with `{"device_code":"..."}` no faster than the returned interval. `202 {"status":"pending"}` means keep waiting. `201` returns `token` and `user`. `403` means denied; `410` means expired. Start a new flow after expiry.
+4. Store the session token in the platform's protected storage. Reuse it on the next launch. `GET /me` validates it. `DELETE /sessions/current` revokes this device; `DELETE /sessions` revokes all devices. An authenticated request extends the session expiry. A `401` means the client must sign in again.
+
+Direct account endpoints also exist: `POST /accounts` and `POST /sessions` accept `{"username":"Alice","password":"at least 10 bytes"}`. `POST /sessions` returns a token and `expires_at`; use browser authorization for public native clients. Usernames are 3–20 ASCII letters, numbers or underscores.
+
+```bash
+curl -sS -X POST https://api.kerneldev.qzz.io/v1/device/start \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+## Presence, friends and live updates
+
+Send `POST /presence` about once per minute while active, for example `{"status":"game","activity":"world"}`. Valid statuses are `website`, `launcher`, `game`, `minigame`; valid activities are `world`, `battle`, `tumble`, `glide`, `build`. Online status expires after 90 seconds without a heartbeat. `GET /me` and each entry in `GET /friends` include `id`, `username`, `online`, `presence` and `activity`. Offline users have `presence: "offline"` and an empty activity.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /friends` | `{ "friends": [...] }` with presence and `cosmetics_updated_at` |
+| `GET /friends/requests` | `{ "incoming": [{"id":1,"username":"Alice"}] }` |
+| `GET /friends/requests/sent` | `{ "sent": [...] }` |
+| `POST /friends/requests` | Send `{"username":"Alice"}` |
+| `POST /friends/requests/{userId}/accept` | Accept an incoming request |
+| `DELETE /friends/requests/{userId}` | Reject an incoming request |
+| `DELETE /friends/requests/sent/{userId}` | Cancel an outgoing request |
+| `DELETE /friends/{userId}` | Remove a friend |
+
+For push-like updates, call `POST /events/ticket` with the bearer token. It returns a single-use `ticket` valid for 30 seconds. Connect to `GET /events?ticket=<ticket>` as an SSE (`text/event-stream`) stream. It starts with `event: ready`; changes arrive as `event: update` with data such as `{"kind":"refresh"}`, `{"kind":"leaderboards"}` or `{"kind":"cosmetics"}`. Treat events as invalidation signals: fetch the relevant resource again. The server sends keep-alive comments every 20 seconds. Reconnect with a **new** ticket after disconnection; up to eight connections per account are allowed. Do not put the bearer token in the stream URL.
+
+## Discover and join worlds
+
+`GET /servers` returns `{"servers":[...]}` filtered by the current user's access. A listing contains `owner_id`, `owner`, `name`, `visibility`, `matchmaking`, `direct_ticketed`, plus `direct` and/or `relay` endpoints. `direct` is `{ "address":"host.example", "port":25570 }` or `null`; `relay` is `{ "address":"relay.example", "port":30000, "tls":true }` or `null`. Relay listings appear only while the host's relay agent is connected. Direct listings expire five minutes after their last publication.
+
+On joining, try `direct` first if available, then `relay`. Request `POST /servers/{owner_id}/join-ticket` before a relay connection or a `direct_ticketed` connection. The `201` response has a single-use `ticket` and `expires_at` (30 seconds). On a relay TCP/TLS socket, send one UTF-8 JSON line `{"ticket":"..."}\n` immediately after connecting, then pass through the game's byte stream. A ticketed direct host uses the same first line and must call `POST /join-tickets/consume` with `{"ticket":"..."}` under the **host account** before accepting game bytes. An unticketed public direct endpoint starts with game bytes immediately. Use proper TLS certificate validation for relay endpoints with `tls: true`; do not send the API bearer token to a game socket.
+
+`GET /game-invites` returns `{"invitations":[{"owner_id":1,"owner":"Alice","name":"World","expires_at":"..."}]}`. `DELETE /game-invites/{ownerId}` dismisses an invitation. To invite a friend from an active world, the host calls `POST /servers/mine/invites` with `{"username":"Alice"}`; invitations expire after 24 hours.
+
+## Publish a world
+
+For a reachable direct host, call `PUT /servers/mine` with `{"name":"My World","address":"host.example","port":25570,"visibility":"public"}`. Repeat within five minutes to keep it listed. `visibility` is `public`, `friends`, `friends_of_friends` or `invite_only`. A non-public direct listing must set `"ticketed":true` and actually verify each join ticket. `PUT /servers/mine/members` with `{"user_ids":[2,3]}` sets up to seven other players for friends-of-friends access.
+
+For a relay host, call `POST /relay/rooms` with `{"name":"My World","visibility":"friends"}`. The response contains `id`, `secret`, `address`, `port`, `control_port`, and `tls`. Keep `secret` on the host only. The host agent opens the relay control connection with `{"role":"host","room":"<id>","secret":"<secret>"}\n`; for each `join` message it opens a data connection with `{"role":"data","room":"<id>","secret":"<secret>","join":"<join-id>"}\n` and bridges that stream to the local game server. See [`src/relay-agent.js`](../src/relay-agent.js) for the reference implementation. Close with `DELETE /relay/rooms/{id}`. After a relay process restart, create a new room. A host can re-publish its existing room using `PUT /relay/rooms/{id}/listing` with its name, visibility and optional matchmaking data.
+
+For mini-game matchmaking, add `"matchmaking":{"enabled":true,"mini_game_id":1,"filters":[]}` to direct publication or relay room creation. IDs 1–4 correspond to the game's mini-game identifiers; clients should use the IDs from their game build. The server accepts at most two distinct filters, each `{ "id":0|1, "value":1..32 }`. Matchmaking worlds must be public. `GET /servers` returns this metadata; the client chooses a compatible open world and joins through the normal ticket and game connection flow. There is no separate queue endpoint.
+
+## Other endpoints
+
+| Method and path | Contract |
+| --- | --- |
+| `GET /health` | Public service status |
+| `GET /me/cosmetics` | Skin/cape flags and update timestamp |
+| `PUT /me/cosmetics/skin` | Raw `image/png`, 64×64, up to 512 KiB |
+| `PUT /me/cosmetics/cape` | Raw `image/png`, 64×32, up to 512 KiB |
+| `DELETE /me/cosmetics/{skin|cape}` | Remove one cosmetic |
+| `GET /users/{userId}/{skin|cape}` | Public PNG, or `404` |
+| `GET /leaderboards?board=traveling&filter=overall&start=1&count=15` | `board`: traveling, mining, farming, kills; `filter`: overall, friends, mine; count 1–50; response has `board`, `filter`, `total`, `rows` |
+| `POST /leaderboards/{board}` | `{"values":[...]}`; traveling needs 4 values, mining 7, farming 6, kills 7. Values are nonnegative 32-bit integers; server keeps per-column maxima |
+
+## Integration notes
+
+The API does not define the game's binary packet protocol, voice packet format, player authentication inside the game connection, NAT traversal, or Android/Linux platform audio and rendering code. Those must be implemented in the port. A native client should separate its Live API session from its game socket, retry transient `5xx`/network failures with backoff, and only retry a join with a fresh ticket. HTTP `404` on a previously visible world usually means it closed, expired, or is no longer accessible. `429` means slow down. Tokens, relay secrets and join tickets must not appear in logs or URLs (the SSE ticket is the one specified exception).

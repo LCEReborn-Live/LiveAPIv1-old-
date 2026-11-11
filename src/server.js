@@ -24,6 +24,7 @@ const STATIC_FILES = new Map([
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_FAILURES = 10;
 const VISIBILITIES = new Set(['public', 'friends', 'friends_of_friends', 'invite_only']);
+const LEADERBOARD_COLUMNS = new Map([['traveling', 4], ['mining', 7], ['farming', 6], ['kills', 7]]);
 
 function passwordHash(password, salt) {
   return new Promise((resolve, reject) => {
@@ -57,6 +58,24 @@ function visibility(value, fallback) {
   const selected = value === undefined ? fallback : value;
   if (!VISIBILITIES.has(selected)) fail(400, 'Invalid visibility');
   return selected;
+}
+
+function validateMatchmaking(value) {
+  if (value === undefined || value === null) return {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(400, 'Invalid matchmaking data');
+  if (value.enabled !== true) return {};
+  if (!Number.isInteger(value.mini_game_id) || value.mini_game_id < 1 || value.mini_game_id > 4
+      || !Array.isArray(value.filters) || value.filters.length > 2) fail(400, 'Invalid matchmaking data');
+  const filters = [];
+  const seen = new Set();
+  for (const filter of value.filters) {
+    if (!filter || !Number.isInteger(filter.id) || filter.id < 0 || filter.id > 1
+        || !Number.isInteger(filter.value) || filter.value < 1 || filter.value > 32 || seen.has(filter.id))
+      fail(400, 'Invalid matchmaking filter');
+    seen.add(filter.id);
+    filters.push({ id: filter.id, value: filter.value });
+  }
+  return { enabled: true, mini_game_id: value.mini_game_id, filters };
 }
 
 function publicUser(user, online = false) {
@@ -152,7 +171,8 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       name TEXT NOT NULL, address TEXT NOT NULL, port INTEGER NOT NULL,
       updated_at INTEGER NOT NULL, relay_room_id TEXT,
       visibility TEXT NOT NULL DEFAULT 'public',
-      direct_ticketed INTEGER NOT NULL DEFAULT 0
+      direct_ticketed INTEGER NOT NULL DEFAULT 0,
+      matchmaking_json TEXT NOT NULL DEFAULT '{}'
     );
     CREATE TABLE IF NOT EXISTS game_invites (
       owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -177,6 +197,13 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       status TEXT NOT NULL DEFAULT 'pending',
       user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS leaderboard_scores (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      board TEXT NOT NULL,
+      values_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY(user_id, board)
     );`);
   if (!db.prepare('PRAGMA table_info(listings)').all().some(column => column.name === 'relay_room_id')) {
     db.exec('ALTER TABLE listings ADD COLUMN relay_room_id TEXT');
@@ -186,6 +213,9 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
   }
   if (!db.prepare('PRAGMA table_info(listings)').all().some(column => column.name === 'direct_ticketed')) {
     db.exec('ALTER TABLE listings ADD COLUMN direct_ticketed INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!db.prepare('PRAGMA table_info(listings)').all().some(column => column.name === 'matchmaking_json')) {
+    db.exec("ALTER TABLE listings ADD COLUMN matchmaking_json TEXT NOT NULL DEFAULT '{}'");
   }
 
   const query = (sql, ...params) => db.prepare(sql).get(...params);
@@ -462,6 +492,48 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         return respond(response, 201, { token, user: publicUser(account, true) });
       }
       const user = authenticate(request);
+      if (route === 'GET /leaderboards') {
+        const board = url.searchParams.get('board') || '';
+        const columns = LEADERBOARD_COLUMNS.get(board);
+        if (!columns) fail(400, 'Invalid leaderboard board');
+        const filter = url.searchParams.get('filter') || 'overall';
+        if (!['overall', 'friends', 'mine'].includes(filter)) fail(400, 'Invalid leaderboard filter');
+        const start = Number(url.searchParams.get('start') || '1');
+        const count = Number(url.searchParams.get('count') || '15');
+        if (!Number.isSafeInteger(start) || start < 1 || !Number.isSafeInteger(count) || count < 1 || count > 50)
+          fail(400, 'Invalid leaderboard page');
+        const friendClause = filter === 'overall' ? '' : filter === 'mine' ? 'AND u.id = ?'
+          : 'AND (u.id = ? OR EXISTS (SELECT 1 FROM friendships f WHERE (f.user_a = ? AND f.user_b = u.id) OR (f.user_b = ? AND f.user_a = u.id)))';
+        const params = filter === 'mine' ? [board, user.id] : filter === 'friends' ? [board, user.id, user.id, user.id] : [board];
+        const scoreOrder = Array.from({ length: columns }, (_, index) =>
+          `COALESCE(CAST(json_extract(s.values_json, '$[${index}]') AS INTEGER), 0)`).join(' + ');
+        const total = Number(query(`SELECT COUNT(*) AS count FROM leaderboard_scores s JOIN users u ON u.id = s.user_id
+          WHERE s.board = ? ${friendClause}`, ...params).count);
+        const rows = all(`SELECT u.id, u.username, s.values_json FROM leaderboard_scores s JOIN users u ON u.id = s.user_id
+          WHERE s.board = ? ${friendClause} ORDER BY (${scoreOrder}) DESC, u.username COLLATE NOCASE
+          LIMIT ? OFFSET ?`, ...params, count, start - 1);
+        return respond(response, 200, { board, filter, total, rows: rows.map((row, index) => ({
+          rank: start + index, user_id: Number(row.id), username: row.username,
+          values: JSON.parse(row.values_json).slice(0, columns)
+        })) });
+      }
+      const leaderboardSubmit = /^POST \/leaderboards\/(traveling|mining|farming|kills)$/.exec(route);
+      if (leaderboardSubmit) {
+        const board = leaderboardSubmit[1];
+        const columns = LEADERBOARD_COLUMNS.get(board);
+        const body = await readBody(request);
+        if (!Array.isArray(body.values) || body.values.length !== columns
+            || body.values.some(value => !Number.isSafeInteger(value) || value < 0 || value > 0xffffffff))
+          fail(400, `Provide ${columns} non-negative integer values`);
+        const previous = query('SELECT values_json FROM leaderboard_scores WHERE user_id = ? AND board = ?', user.id, board);
+        const merged = previous ? JSON.parse(previous.values_json) : Array(columns).fill(0);
+        const values = body.values.map((value, index) => Math.max(merged[index] || 0, value));
+        run(`INSERT INTO leaderboard_scores (user_id, board, values_json, updated_at) VALUES (?, ?, ?, ?)
+          ON CONFLICT(user_id, board) DO UPDATE SET values_json = excluded.values_json, updated_at = excluded.updated_at`,
+        user.id, board, JSON.stringify(values), Date.now());
+        notifyFriendsAndSelf(user.id, 'leaderboards');
+        return respond(response, 200, { ok: true });
+      }
       if (route === 'POST /events/ticket') {
         const now = Date.now();
         for (const [key, ticket] of eventTickets) if (ticket.expiresAt <= now) eventTickets.delete(key);
@@ -623,16 +695,18 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         return respond(response, 200, { ok: true });
       }
       if (route === 'GET /servers') {
-        const rows = all(`SELECT l.owner_id, l.name, l.address, l.port, l.updated_at, l.relay_room_id, l.visibility, l.direct_ticketed, u.username AS owner
+        const rows = all(`SELECT l.owner_id, l.name, l.address, l.port, l.updated_at, l.relay_room_id, l.visibility, l.direct_ticketed, l.matchmaking_json, u.username AS owner
           FROM listings l JOIN users u ON u.id = l.owner_id ORDER BY l.updated_at DESC`);
         const servers = rows.flatMap(row => {
-          const { owner_id, relay_room_id, ...listing } = row;
+          const { owner_id, relay_room_id, matchmaking_json, ...listing } = row;
           if (!canJoin(owner_id, user.id, row.visibility)) return [];
           const relayEndpoint = relay?.connectedRoomFor(owner_id) || null;
           if (relay_room_id && !relayEndpoint) return [];
           if (row.updated_at <= Date.now() - LISTING_MS && !relayEndpoint) return [];
           const isRelay = Boolean(relay_room_id);
-          return [{ owner_id, ...listing, direct: isRelay ? null : { address: row.address, port: row.port }, relay: relayEndpoint }];
+          let matchmaking = {};
+          try { matchmaking = JSON.parse(matchmaking_json || '{}'); } catch {}
+          return [{ owner_id, ...listing, matchmaking, direct: isRelay ? null : { address: row.address, port: row.port }, relay: relayEndpoint }];
         });
         return respond(response, 200, { servers });
       }
@@ -712,13 +786,15 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         if (typeof body.address !== 'string' || !/^[a-zA-Z0-9.:[\]-]{1,255}$/.test(body.address)) fail(400, 'Invalid server address');
         if (!Number.isInteger(body.port) || body.port < 1 || body.port > 65535) fail(400, 'Invalid port');
         const mode = visibility(body.visibility, 'public');
+        const matchmaking = validateMatchmaking(body.matchmaking);
+        if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
         if (body.ticketed !== undefined && typeof body.ticketed !== 'boolean') fail(400, 'ticketed must be boolean');
         if (mode !== 'public' && body.ticketed !== true) fail(400, 'Private direct games require ticket verification');
         const isNew = !query('SELECT 1 FROM listings WHERE owner_id = ?', user.id);
-        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, visibility, direct_ticketed) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, visibility, direct_ticketed, matchmaking_json) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
           ON CONFLICT(owner_id) DO UPDATE SET name = excluded.name, address = excluded.address,
           port = excluded.port, updated_at = excluded.updated_at, relay_room_id = NULL,
-          visibility = excluded.visibility, direct_ticketed = excluded.direct_ticketed`, user.id, body.name, body.address, body.port, Date.now(), mode, body.ticketed ? 1 : 0);
+          visibility = excluded.visibility, direct_ticketed = excluded.direct_ticketed, matchmaking_json = excluded.matchmaking_json`, user.id, body.name, body.address, body.port, Date.now(), mode, body.ticketed ? 1 : 0, JSON.stringify(matchmaking));
         if (isNew) run('INSERT OR IGNORE INTO game_members VALUES (?, ?)', user.id, user.id);
         notifyAll();
         return respond(response, 200, { ok: true });
@@ -736,15 +812,17 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const body = await readBody(request);
         if (typeof body.name !== 'string' || body.name.length < 1 || body.name.length > 64) fail(400, 'Server name must be 1–64 characters');
         const mode = visibility(body.visibility, 'friends');
+        const matchmaking = validateMatchmaking(body.matchmaking);
+        if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
         const room = await relay.createRoom(user.id);
         run('DELETE FROM game_invites WHERE owner_id = ?', user.id);
         run('DELETE FROM game_members WHERE owner_id = ?', user.id);
         run('DELETE FROM join_tickets WHERE owner_id = ?', user.id);
         run('INSERT INTO game_members VALUES (?, ?)', user.id, user.id);
-        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, visibility, direct_ticketed) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, visibility, direct_ticketed, matchmaking_json) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
           ON CONFLICT(owner_id) DO UPDATE SET name = excluded.name, address = excluded.address,
           port = excluded.port, updated_at = excluded.updated_at, relay_room_id = excluded.relay_room_id,
-          visibility = excluded.visibility, direct_ticketed = 0`, user.id, body.name, room.address, room.port, Date.now(), room.id, mode);
+          visibility = excluded.visibility, direct_ticketed = 0, matchmaking_json = excluded.matchmaking_json`, user.id, body.name, room.address, room.port, Date.now(), room.id, mode, JSON.stringify(matchmaking));
         notifyAll();
         return respond(response, 201, room);
       }
@@ -755,11 +833,13 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const body = await readBody(request);
         if (typeof body.name !== 'string' || body.name.length < 1 || body.name.length > 64) fail(400, 'Server name must be 1–64 characters');
         const mode = visibility(body.visibility, 'friends');
-        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, visibility, direct_ticketed) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+        const matchmaking = validateMatchmaking(body.matchmaking);
+        if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
+        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, visibility, direct_ticketed, matchmaking_json) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
           ON CONFLICT(owner_id) DO UPDATE SET name = excluded.name, address = excluded.address,
           port = excluded.port, updated_at = excluded.updated_at, relay_room_id = excluded.relay_room_id,
-          visibility = excluded.visibility, direct_ticketed = 0`,
-          user.id, body.name, relay.publicHost, room.port, Date.now(), room.id, mode);
+          visibility = excluded.visibility, direct_ticketed = 0, matchmaking_json = excluded.matchmaking_json`,
+          user.id, body.name, relay.publicHost, room.port, Date.now(), room.id, mode, JSON.stringify(matchmaking));
         notifyAll();
         return respond(response, 200, { ok: true });
       }

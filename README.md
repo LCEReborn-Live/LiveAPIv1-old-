@@ -70,6 +70,8 @@ The API includes endpoints for health checks, account sessions and browser devic
 
 The `deploy/` directory contains examples for running the service under systemd and placing Caddy in front of it. Review and edit the example files for your host before installing them. Keep production environment files, database files, and TLS private keys outside the repository.
 
+For room, connection and traffic diagnostics, see [relay and connection logs](docs/relay-observability.md).
+
 ## Tests
 
 ```bash

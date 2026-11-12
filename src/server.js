@@ -284,7 +284,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
   const listingExpiryTimer = setInterval(listingSweep, 5000);
   listingExpiryTimer.unref?.();
 
-  function consumeJoinTicket(ownerId, ticket) {
+  function consumeJoinTicket(ownerId, ticket, route = 'direct') {
     if (typeof ticket !== 'string' || !/^[a-f0-9]{64}$/.test(ticket)) return false;
     const row = query('SELECT guest_id FROM join_tickets WHERE token_hash = ? AND owner_id = ? AND expires_at > ?', tokenHash(ticket), ownerId, Date.now());
     if (!row) return false;
@@ -293,7 +293,10 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     if (!listing || !canJoin(ownerId, row.guest_id, listing.visibility)) return false;
     const liveRelay = relay?.connectedRoomFor(ownerId);
     if (listing.updated_at <= Date.now() - LISTING_MS && !liveRelay) return false;
-    return !listing.relay_room_id || Boolean(liveRelay);
+    if (listing.relay_room_id && !liveRelay) return false;
+    if (route === 'direct') console.log(JSON.stringify({ time: new Date().toISOString(), component: 'live-api',
+      event: 'direct_ticket_consumed', owner_id: ownerId, guest_id: Number(row.guest_id) }));
+    return Number(row.guest_id);
   }
   const relay = options.relay ? new Relay({ ...options.relay, authorizeJoin: consumeJoinTicket,
     onRoomState: () => notifyAll() }) : null;
@@ -815,6 +818,8 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const matchmaking = validateMatchmaking(body.matchmaking);
         if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
         const room = await relay.createRoom(user.id);
+        console.log(JSON.stringify({ time: new Date().toISOString(), component: 'live-api', event: 'world_published',
+          room_id: room.id, owner_id: user.id, owner: user.username, name: body.name, visibility: mode }));
         run('DELETE FROM game_invites WHERE owner_id = ?', user.id);
         run('DELETE FROM game_members WHERE owner_id = ?', user.id);
         run('DELETE FROM join_tickets WHERE owner_id = ?', user.id);

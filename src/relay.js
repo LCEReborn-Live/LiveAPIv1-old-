@@ -8,6 +8,7 @@ const JOIN_MS = 10000;
 const MAX_PLAYERS_PER_ROOM = 16;
 
 const hash = value => createHash('sha256').update(value).digest();
+const audit = (event, fields) => console.log(JSON.stringify({ time: new Date().toISOString(), component: 'relay', event, ...fields }));
 
 function listen(server, port, host) {
   return new Promise((resolve, reject) => {
@@ -58,6 +59,16 @@ export class Relay {
     this.control.on('tlsClientError', () => {});
     this.control.maxConnections = 128;
     this.ready = listen(this.control, controlPort, bind).then(port => { this.controlPort = port; });
+    this.statsTimer = setInterval(() => {
+      audit('load', { rooms: this.rooms.size,
+        hosts: [...this.rooms.values()].filter(room => room.host && !room.host.destroyed).length,
+        players: [...this.rooms.values()].reduce((count, room) => count + [...room.players.values()].filter(player => player.connected).length, 0),
+        room_stats: [...this.rooms.values()].map(room => ({ room_id: room.id, owner_id: room.ownerId, port: room.port,
+          host_connected: Boolean(room.host && !room.host.destroyed),
+          players: [...room.players.values()].filter(player => player.connected).length,
+          bytes_up: room.bytesUp, bytes_down: room.bytesDown })) });
+    }, 60000);
+    this.statsTimer.unref?.();
   }
 
   createServer(handler) {
@@ -71,7 +82,7 @@ export class Relay {
     }
     const id = randomBytes(12).toString('hex');
     const secret = randomBytes(32).toString('hex');
-    const room = { id, ownerId, secretHash: hash(secret), host: null, pending: new Map(), sockets: new Set() };
+    const room = { id, ownerId, secretHash: hash(secret), host: null, pending: new Map(), sockets: new Set(), players: new Map(), bytesUp: 0, bytesDown: 0 };
     room.game = this.createServer(socket => this.handleJoin(room, socket));
     room.game.on('tlsClientError', () => {});
     room.game.maxConnections = 1 + MAX_PLAYERS_PER_ROOM * 2;
@@ -87,6 +98,7 @@ export class Relay {
     }
     if (!room.port) throw lastError || new Error('No relay ports available');
     this.rooms.set(id, room);
+    audit('room_created', { room_id: id, owner_id: ownerId, port: room.port, rooms: this.rooms.size });
     return { id, secret, address: this.publicHost, port: room.port, control_port: this.controlPort, tls: Boolean(this.tlsOptions) };
   }
 
@@ -109,11 +121,13 @@ export class Relay {
         if (room.host) room.host.destroy();
         room.host = socket;
         room.sockets.add(socket);
+        audit('host_connected', { room_id: room.id, owner_id: room.ownerId, players: room.players.size });
         this.onRoomState(room.ownerId);
         socket.once('close', () => {
           room.sockets.delete(socket);
           if (room.host === socket) {
             room.host = null;
+            audit('host_disconnected', { room_id: room.id, owner_id: room.ownerId, players: room.players.size });
             this.onRoomState(room.ownerId);
           }
         });
@@ -124,6 +138,14 @@ export class Relay {
         room.pending.delete(hello.join);
         clearTimeout(pending.timer);
         const client = pending.socket;
+        const player = room.players.get(hello.join);
+        if (player) {
+          player.connected = true;
+          audit('player_connected', { room_id: room.id, owner_id: room.ownerId, guest_id: player.guestId,
+            players: [...room.players.values()].filter(entry => entry.connected).length });
+          client.on('data', chunk => { player.bytesUp += chunk.length; room.bytesUp += chunk.length; });
+          socket.on('data', chunk => { player.bytesDown += chunk.length; room.bytesDown += chunk.length; });
+        }
         room.sockets.add(socket);
         socket.once('close', () => room.sockets.delete(socket));
         if (rest.length) client.write(rest);
@@ -142,14 +164,15 @@ export class Relay {
     if (!room.host || room.host.destroyed) return socket.destroy();
     if (room.pending.size >= MAX_PLAYERS_PER_ROOM || room.sockets.size >= 1 + MAX_PLAYERS_PER_ROOM * 2) return socket.destroy();
     readHandshake(socket, (hello, rest) => {
-      if (!this.authorizeJoin(room.ownerId, hello?.ticket)) return socket.destroy();
+      const guestId = this.authorizeJoin(room.ownerId, hello?.ticket, 'relay');
+      if (!guestId) { audit('join_rejected', { room_id: room.id, owner_id: room.ownerId }); return socket.destroy(); }
       socket.pause();
       if (rest.length) socket.unshift(rest);
-      this.acceptJoin(room, socket);
+      this.acceptJoin(room, socket, guestId);
     });
   }
 
-  acceptJoin(room, socket) {
+  acceptJoin(room, socket, guestId) {
     socket.pause();
     const join = randomBytes(12).toString('hex');
     const timer = setTimeout(() => {
@@ -157,11 +180,17 @@ export class Relay {
       socket.destroy();
     }, JOIN_MS);
     room.pending.set(join, { socket, timer });
+    const player = { guestId: Number.isSafeInteger(guestId) ? guestId : null, connected: false, bytesUp: 0, bytesDown: 0 };
+    room.players.set(join, player);
     room.sockets.add(socket);
     socket.once('close', () => {
       room.sockets.delete(socket);
       clearTimeout(timer);
       room.pending.delete(join);
+      room.players.delete(join);
+      audit('player_disconnected', { room_id: room.id, owner_id: room.ownerId, guest_id: player.guestId,
+        connected: player.connected, bytes_up: player.bytesUp, bytes_down: player.bytesDown,
+        players: [...room.players.values()].filter(entry => entry.connected).length });
     });
     room.host.write(JSON.stringify({ type: 'join', id: join }) + '\n');
   }
@@ -170,6 +199,8 @@ export class Relay {
     const room = this.rooms.get(id);
     if (!room || room.ownerId !== ownerId) return false;
     this.rooms.delete(id);
+    audit('room_closed', { room_id: room.id, owner_id: ownerId, port: room.port, players: room.players.size,
+      bytes_up: room.bytesUp, bytes_down: room.bytesDown, rooms: this.rooms.size });
     this.onRoomState(ownerId);
     for (const pending of room.pending.values()) clearTimeout(pending.timer);
     room.pending.clear();
@@ -179,6 +210,7 @@ export class Relay {
   }
 
   async shutdown() {
+    clearInterval(this.statsTimer);
     await this.ready;
     await Promise.all([...this.rooms.values()].map(room => this.removeRoom(room.id, room.ownerId)));
     await close(this.control);

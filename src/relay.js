@@ -82,7 +82,8 @@ export class Relay {
   }
 
   createServer(handler) {
-    const admitted = socket => {
+    const server = this.tlsOptions ? tls.createServer({ ...this.tlsOptions, handshakeTimeout: HANDSHAKE_MS }) : net.createServer();
+    server.on('connection', socket => {
       if (this.activeSockets.size >= this.maxConnections) {
         audit('connection_limit', { connections: this.activeSockets.size });
         socket.destroy();
@@ -90,6 +91,9 @@ export class Relay {
       }
       this.activeSockets.add(socket);
       socket.once('close', () => this.activeSockets.delete(socket));
+    });
+    const admitted = socket => {
+      if (socket.destroyed) return;
       socket.on('data', chunk => {
         const now = Date.now();
         this.bandwidthTokens = Math.min(this.maxBytesPerSecond * 2,
@@ -102,7 +106,8 @@ export class Relay {
       });
       handler(socket);
     };
-    return this.tlsOptions ? tls.createServer({ ...this.tlsOptions, handshakeTimeout: HANDSHAKE_MS }, admitted) : net.createServer(admitted);
+    server.on(this.tlsOptions ? 'secureConnection' : 'connection', admitted);
+    return server;
   }
 
   async createRoom(ownerId) {

@@ -18,3 +18,5 @@ sudo journalctl -u lcereborn-live.service -f -o cat | jq -R 'fromjson? | select(
 ```
 
 Relay room creation and `host_connected` only mean the room is available. A real guest connection produces `player_connected` with its `guest_id`. A direct connection normally produces `direct_ticket_consumed` instead. Public direct connections that do not use a join ticket cannot be observed by this API; they connect to the host outside the relay. No tokens, join tickets or relay secrets are logged.
+
+For a primary/standby deployment, `world_published` also records `relay_node`, `primary_available_bytes`, and `primary_standby_mode`. Standby mode begins when available RAM falls below `LIVE_RELAY_PRIMARY_MIN_AVAILABLE_MB` and clears only at `LIVE_RELAY_PRIMARY_RECOVER_MB`; existing rooms remain on their original node.

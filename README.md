@@ -57,8 +57,12 @@ Copy `deploy/lcereborn-live.env.example` as a starting point for deployment conf
 | `LIVE_RELAY_PUBLIC_HOST` | API host | Public relay hostname or address |
 | `LIVE_RELAY_CONTROL_PORT` | `8081` | Relay control port |
 | `LIVE_RELAY_FIRST_PORT` / `LIVE_RELAY_LAST_PORT` | `30000` / `30099` | Relay game-port range |
+| `LIVE_RELAY_PRIMARY_MIN_AVAILABLE_MB` | `100` | Send newly created relay rooms to the standby node below this primary-server memory reserve |
+| `LIVE_RELAY_PRIMARY_RECOVER_MB` | `200` | Return new rooms to the primary only after this amount of memory is available |
 
 A public relay must have TLS certificate and key paths configured. Do not expose an insecure relay to the public internet.
+
+An optional standby node is configured with `LIVE_REMOTE_RELAY_TWO_URL`, `LIVE_REMOTE_RELAY_TWO_SECRET`, and `LIVE_REMOTE_RELAY_TWO_NAME`. It should expose its management API only through a private network or loopback SSH tunnel. Existing rooms are never moved between nodes: the memory policy selects a node only when a new room is created.
 
 The API applies separate per-IP and per-account request budgets. Exceeding one returns HTTP 429 with `Retry-After`. Relay room capacity returns HTTP 503; excess relay sockets are closed. All budgets are configurable in [`deploy/lcereborn-live.env.example`](deploy/lcereborn-live.env.example). See [security limits](docs/security-limits.md) for defaults and operational notes.
 

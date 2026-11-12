@@ -60,6 +60,8 @@ Copy `deploy/lcereborn-live.env.example` as a starting point for deployment conf
 
 A public relay must have TLS certificate and key paths configured. Do not expose an insecure relay to the public internet.
 
+The API applies separate per-IP and per-account request budgets. Exceeding one returns HTTP 429 with `Retry-After`. Relay room capacity returns HTTP 503; excess relay sockets are closed. All budgets are configurable in [`deploy/lcereborn-live.env.example`](deploy/lcereborn-live.env.example). See [security limits](docs/security-limits.md) for defaults and operational notes.
+
 ## API
 
 Authenticated endpoints use `Authorization: Bearer <token>`. New clients should use the `/v1` prefix; unprefixed routes remain available for compatibility.

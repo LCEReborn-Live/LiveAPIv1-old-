@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isIP } from 'node:net';
 import { Relay } from './relay.js';
+import { RateLimiter, configuredLimit } from './rate-limit.js';
 
 const SESSION_MS = 365 * 24 * 60 * 60 * 1000;
 const PRESENCE_MS = 90 * 1000;
@@ -141,6 +142,34 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
   const db = new DatabaseSync(databasePath);
   const webOrigins = options.webOrigins || (process.env.LIVE_WEB_ORIGINS || '').split(',').map(origin => origin.trim()).filter(Boolean);
   const trustProxy = options.trustProxy ?? (process.env.LIVE_TRUST_PROXY === '1');
+  const rateLimits = options.rateLimits || {
+    registration: [configuredLimit('LIVE_RATE_REGISTRATION_IP', 5), 0],
+    authorization: [configuredLimit('LIVE_RATE_AUTH_IP', 30), 0],
+    rooms: [configuredLimit('LIVE_RATE_ROOMS_IP', 20), configuredLimit('LIVE_RATE_ROOMS_ACCOUNT', 6)],
+    tickets: [configuredLimit('LIVE_RATE_TICKETS_IP', 180), configuredLimit('LIVE_RATE_TICKETS_ACCOUNT', 90)],
+    writes: [configuredLimit('LIVE_RATE_WRITES_IP', 300), configuredLimit('LIVE_RATE_WRITES_ACCOUNT', 150)],
+    reads: [configuredLimit('LIVE_RATE_READS_IP', 900), configuredLimit('LIVE_RATE_READS_ACCOUNT', 450)]
+  };
+  const rateLimiter = new RateLimiter(options.rateWindowMs || configuredLimit('LIVE_RATE_WINDOW_MS', 60000),
+    configuredLimit('LIVE_RATE_MAX_KEYS', 20000));
+  function ratePolicy(route) {
+    if (route === 'POST /accounts') return 'registration';
+    if (['POST /sessions', 'POST /device/start', 'POST /device/token'].includes(route)) return 'authorization';
+    if (route === 'POST /relay/rooms') return 'rooms';
+    if (/^POST \/servers\/\d+\/join-ticket$/.test(route) || route === 'POST /join-tickets/consume') return 'tickets';
+    if (route.startsWith('GET ')) return 'reads';
+    return 'writes';
+  }
+  function enforceRate(policy, identity, limit) {
+    if (!limit) return;
+    const retry = rateLimiter.check(policy, identity, limit);
+    if (retry) {
+      const error = new Error('Too many requests');
+      error.status = 429;
+      error.retryAfter = Math.max(1, Math.ceil(retry / 1000));
+      throw error;
+    }
+  }
   db.exec(`PRAGMA foreign_keys = ON;
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS users (
@@ -379,6 +408,10 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       }
       const path = url.pathname.startsWith('/v1/') ? url.pathname.slice(3) : url.pathname;
       const route = `${request.method} ${path}`;
+      if (route !== 'GET /health' && route !== 'GET /events') {
+        const policy = ratePolicy(route);
+        enforceRate(`${policy}:ip`, requestAddress(request), rateLimits[policy][0]);
+      }
       if (route === 'GET /events') {
         const ticket = url.searchParams.get('ticket') || '';
         if (!/^[a-f0-9]{64}$/.test(ticket)) return respond(response, 401, { error: 'Event ticket required' });
@@ -495,6 +528,10 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         return respond(response, 201, { token, user: publicUser(account, true) });
       }
       const user = authenticate(request);
+      if (route !== 'GET /events') {
+        const policy = ratePolicy(route);
+        enforceRate(`${policy}:account`, user.id, rateLimits[policy][1]);
+      }
       if (route === 'GET /leaderboards') {
         const board = url.searchParams.get('board') || '';
         const columns = LEADERBOARD_COLUMNS.get(board);
@@ -863,6 +900,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       }
       fail(404, 'Route not found');
     } catch (error) {
+      if (error.retryAfter && !response.headersSent) response.setHeader('retry-after', String(error.retryAfter));
       if (!response.writableEnded && !response.destroyed) respond(response, error.status || 500, { error: error.status ? error.message : 'Internal server error' });
       if (!error.status) console.error(error);
     }
@@ -900,6 +938,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       controlPort: Number(process.env.LIVE_RELAY_CONTROL_PORT || 8081),
       firstPort: Number(process.env.LIVE_RELAY_FIRST_PORT || 30000),
       lastPort: Number(process.env.LIVE_RELAY_LAST_PORT || 30099),
+      maxRooms: configuredLimit('LIVE_RELAY_MAX_ROOMS', 32),
+      maxConnections: configuredLimit('LIVE_RELAY_MAX_CONNECTIONS', 256),
+      maxPendingJoins: configuredLimit('LIVE_RELAY_MAX_PENDING_JOINS', 64),
+      maxBytesPerSecond: configuredLimit('LIVE_RELAY_MAX_BYTES_PER_SECOND', 16 * 1024 * 1024),
       tlsOptions: hasRelayTls
         ? { cert: readFileSync(process.env.LIVE_RELAY_TLS_CERT), key: readFileSync(process.env.LIVE_RELAY_TLS_KEY) }
         : null

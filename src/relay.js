@@ -45,7 +45,9 @@ function readHandshake(socket, callback) {
 }
 
 export class Relay {
-  constructor({ bind = '127.0.0.1', publicHost = '127.0.0.1', controlPort = 8081, firstPort = 30000, lastPort = 30099, authorizeJoin = () => false, onRoomState = () => {}, tlsOptions = null } = {}) {
+  constructor({ bind = '127.0.0.1', publicHost = '127.0.0.1', controlPort = 8081, firstPort = 30000, lastPort = 30099,
+    maxRooms = 32, maxConnections = 256, maxPendingJoins = 64, maxBytesPerSecond = 16 * 1024 * 1024,
+    authorizeJoin = () => false, onRoomState = () => {}, tlsOptions = null } = {}) {
     this.bind = bind;
     this.publicHost = publicHost;
     this.controlPort = controlPort;
@@ -54,13 +56,21 @@ export class Relay {
     this.authorizeJoin = authorizeJoin;
     this.onRoomState = onRoomState;
     this.tlsOptions = tlsOptions;
+    this.maxRooms = maxRooms;
+    this.maxConnections = maxConnections;
+    this.maxPendingJoins = maxPendingJoins;
+    this.maxBytesPerSecond = maxBytesPerSecond;
+    this.bandwidthTokens = maxBytesPerSecond * 2;
+    this.bandwidthUpdated = Date.now();
+    this.activeSockets = new Set();
     this.rooms = new Map();
+    this.creatingRooms = 0;
     this.control = this.createServer(socket => this.handleControl(socket));
     this.control.on('tlsClientError', () => {});
     this.control.maxConnections = 128;
     this.ready = listen(this.control, controlPort, bind).then(port => { this.controlPort = port; });
     this.statsTimer = setInterval(() => {
-      audit('load', { rooms: this.rooms.size,
+      audit('load', { rooms: this.rooms.size, connections: this.activeSockets.size,
         hosts: [...this.rooms.values()].filter(room => room.host && !room.host.destroyed).length,
         players: [...this.rooms.values()].reduce((count, room) => count + [...room.players.values()].filter(player => player.connected).length, 0),
         room_stats: [...this.rooms.values()].map(room => ({ room_id: room.id, owner_id: room.ownerId, port: room.port,
@@ -72,7 +82,27 @@ export class Relay {
   }
 
   createServer(handler) {
-    return this.tlsOptions ? tls.createServer({ ...this.tlsOptions, handshakeTimeout: HANDSHAKE_MS }, handler) : net.createServer(handler);
+    const admitted = socket => {
+      if (this.activeSockets.size >= this.maxConnections) {
+        audit('connection_limit', { connections: this.activeSockets.size });
+        socket.destroy();
+        return;
+      }
+      this.activeSockets.add(socket);
+      socket.once('close', () => this.activeSockets.delete(socket));
+      socket.on('data', chunk => {
+        const now = Date.now();
+        this.bandwidthTokens = Math.min(this.maxBytesPerSecond * 2,
+          this.bandwidthTokens + Math.max(0, now - this.bandwidthUpdated) * this.maxBytesPerSecond / 1000);
+        this.bandwidthUpdated = now;
+        if (chunk.length > this.bandwidthTokens) {
+          audit('bandwidth_limit', { connections: this.activeSockets.size });
+          socket.destroy();
+        } else this.bandwidthTokens -= chunk.length;
+      });
+      handler(socket);
+    };
+    return this.tlsOptions ? tls.createServer({ ...this.tlsOptions, handshakeTimeout: HANDSHAKE_MS }, admitted) : net.createServer(admitted);
   }
 
   async createRoom(ownerId) {
@@ -80,26 +110,35 @@ export class Relay {
     for (const room of this.rooms.values()) {
       if (room.ownerId === ownerId) await this.removeRoom(room.id, ownerId);
     }
+    if (this.rooms.size + this.creatingRooms >= this.maxRooms) {
+      audit('room_limit', { rooms: this.rooms.size, creating: this.creatingRooms, owner_id: ownerId });
+      throw Object.assign(new Error('Relay room capacity reached'), { status: 503 });
+    }
+    ++this.creatingRooms;
     const id = randomBytes(12).toString('hex');
     const secret = randomBytes(32).toString('hex');
     const room = { id, ownerId, secretHash: hash(secret), host: null, pending: new Map(), sockets: new Set(), players: new Map(), bytesUp: 0, bytesDown: 0 };
     room.game = this.createServer(socket => this.handleJoin(room, socket));
     room.game.on('tlsClientError', () => {});
     room.game.maxConnections = 1 + MAX_PLAYERS_PER_ROOM * 2;
-    let lastError;
-    for (let port = this.firstPort; port <= this.lastPort; port++) {
-      try {
-        room.port = await listen(room.game, port, this.bind);
-        break;
-      } catch (error) {
-        lastError = error;
-        if (error.code !== 'EADDRINUSE') throw error;
+    try {
+      let lastError;
+      for (let port = this.firstPort; port <= this.lastPort; port++) {
+        try {
+          room.port = await listen(room.game, port, this.bind);
+          break;
+        } catch (error) {
+          lastError = error;
+          if (error.code !== 'EADDRINUSE') throw error;
+        }
       }
+      if (!room.port) throw Object.assign(new Error('No relay ports available'), { status: 503, cause: lastError });
+      this.rooms.set(id, room);
+      audit('room_created', { room_id: id, owner_id: ownerId, port: room.port, rooms: this.rooms.size });
+      return { id, secret, address: this.publicHost, port: room.port, control_port: this.controlPort, tls: Boolean(this.tlsOptions) };
+    } finally {
+      --this.creatingRooms;
     }
-    if (!room.port) throw lastError || new Error('No relay ports available');
-    this.rooms.set(id, room);
-    audit('room_created', { room_id: id, owner_id: ownerId, port: room.port, rooms: this.rooms.size });
-    return { id, secret, address: this.publicHost, port: room.port, control_port: this.controlPort, tls: Boolean(this.tlsOptions) };
   }
 
   connectedRoomFor(ownerId) {
@@ -163,6 +202,8 @@ export class Relay {
   handleJoin(room, socket) {
     if (!room.host || room.host.destroyed) return socket.destroy();
     if (room.pending.size >= MAX_PLAYERS_PER_ROOM || room.sockets.size >= 1 + MAX_PLAYERS_PER_ROOM * 2) return socket.destroy();
+    if ([...this.rooms.values()].reduce((count, entry) => count + entry.pending.size, 0) >= this.maxPendingJoins)
+      return socket.destroy();
     readHandshake(socket, (hello, rest) => {
       const guestId = this.authorizeJoin(room.ownerId, hello?.ticket, 'relay');
       if (!guestId) { audit('join_rejected', { room_id: room.id, owner_id: room.ownerId }); return socket.destroy(); }

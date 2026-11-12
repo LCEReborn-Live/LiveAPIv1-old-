@@ -28,6 +28,16 @@ const MAX_LOGIN_FAILURES = 10;
 const VISIBILITIES = new Set(['public', 'friends', 'friends_of_friends', 'invite_only']);
 const LEADERBOARD_COLUMNS = new Map([['traveling', 4], ['mining', 7], ['farming', 6], ['kills', 7]]);
 
+function availableMemoryBytes() {
+  try {
+    const match = /^MemAvailable:\s+(\d+)\s+kB$/m.exec(readFileSync('/proc/meminfo', 'utf8'));
+    return match ? Number(match[1]) * 1024 : Number.POSITIVE_INFINITY;
+  } catch {
+    // A missing metric must not make an otherwise healthy primary relay unusable.
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
 function passwordHash(password, salt) {
   return new Promise((resolve, reject) => {
     scrypt(password, salt, 64, (error, hash) => error ? reject(error) : resolve(hash));
@@ -299,7 +309,13 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
   const relay = options.relay ? new Relay({ ...options.relay, authorizeJoin: (ownerId, ticket) => consumeJoinTicket(ownerId, ticket, 'relay'),
     onRoomState: () => notifyAll() }) : null;
   const remoteRelay = options.remoteRelay ? new RemoteRelay(options.remoteRelay) : null;
-  const primaryReserveAt = Number.isInteger(options.primaryReserveAt) ? options.primaryReserveAt : (relay?.maxRooms ?? 0);
+  const primaryMinimumAvailableBytes = Number.isSafeInteger(options.primaryMinimumAvailableBytes)
+    ? Math.max(0, options.primaryMinimumAvailableBytes) : 100 * 1024 * 1024;
+  const primaryRecoveryAvailableBytes = Number.isSafeInteger(options.primaryRecoveryAvailableBytes)
+    ? Math.max(primaryMinimumAvailableBytes, options.primaryRecoveryAvailableBytes) : 200 * 1024 * 1024;
+  const primaryMemoryAvailable = typeof options.primaryMemoryAvailable === 'function'
+    ? options.primaryMemoryAvailable : availableMemoryBytes;
+  let primaryStandbyMode = false;
   const relayFor = node => node === remoteRelay?.name ? remoteRelay : relay;
   const endpointForListing = async listing => {
     const backend = relayFor(listing.relay_node);
@@ -310,7 +326,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
   const listingSweep = async () => {
     const now = Date.now();
     const next = new Map();
-    for (const listing of all('SELECT owner_id, updated_at, relay_room_id FROM listings')) {
+    for (const listing of all('SELECT owner_id, updated_at, relay_room_id, relay_node FROM listings')) {
       let relayEndpoint = null;
       try { relayEndpoint = await endpointForListing(listing); } catch {}
       const available = listing.relay_room_id ? Boolean(relayEndpoint)
@@ -873,12 +889,18 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const mode = visibility(body.visibility, 'friends');
         const matchmaking = validateMatchmaking(body.matchmaking);
         if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
-        const usePrimary = relay && (relay.rooms.size < primaryReserveAt || !remoteRelay);
+        // Rooms are never migrated: this choice applies only to this new room.
+        const availableBytes = primaryMemoryAvailable();
+        if (remoteRelay && availableBytes < primaryMinimumAvailableBytes) primaryStandbyMode = true;
+        else if (primaryStandbyMode && availableBytes >= primaryRecoveryAvailableBytes) primaryStandbyMode = false;
+        const usePrimary = relay && (!remoteRelay || !primaryStandbyMode);
         const backend = usePrimary ? relay : remoteRelay;
+        if (!backend) fail(503, 'No relay node is available');
         const room = await backend.createRoom(user.id);
         const relayNode = usePrimary ? 'primary' : remoteRelay.name;
         console.log(JSON.stringify({ time: new Date().toISOString(), component: 'live-api', event: 'world_published',
-          room_id: room.id, owner_id: user.id, owner: user.username, name: body.name, visibility: mode }));
+          room_id: room.id, owner_id: user.id, owner: user.username, name: body.name, visibility: mode,
+          relay_node: relayNode, primary_available_bytes: availableBytes, primary_standby_mode: primaryStandbyMode }));
         run('DELETE FROM game_invites WHERE owner_id = ?', user.id);
         run('DELETE FROM game_members WHERE owner_id = ?', user.id);
         run('DELETE FROM join_tickets WHERE owner_id = ?', user.id);
@@ -980,7 +1002,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       url: process.env.LIVE_REMOTE_RELAY_TWO_URL,
       secret: process.env.LIVE_REMOTE_RELAY_TWO_SECRET
     } : null,
-    primaryReserveAt: configuredLimit('LIVE_RELAY_PRIMARY_RESERVE_AT', configuredLimit('LIVE_RELAY_MAX_ROOMS', 32))
+    primaryMinimumAvailableBytes: configuredLimit('LIVE_RELAY_PRIMARY_MIN_AVAILABLE_MB', 100) * 1024 * 1024,
+    primaryRecoveryAvailableBytes: configuredLimit('LIVE_RELAY_PRIMARY_RECOVER_MB', 200) * 1024 * 1024
   });
   (app.relay ? app.relay.ready : Promise.resolve()).then(() => app.listen(port, host, () => {
     console.log(`LCEReborn Live listening on http://${host}:${port}`);

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
+import { createServer } from 'node:http';
 import { createApp } from '../src/server.js';
 import { Relay } from '../src/relay.js';
 
@@ -106,6 +107,61 @@ test('global relay room capacity fails cleanly and recovers when a room closes',
     assert.equal((await post('/v1/relay/rooms', { name: 'Other World' }, bob)).status, 201);
   } finally {
     await new Promise(resolve => server.close(resolve));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('only new rooms move to the standby relay when primary available memory is below the threshold', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'live-memory-failover-'));
+  const standbyRooms = new Map();
+  let nextRoom = 1;
+  const standby = createServer(async (request, response) => {
+    if (request.headers.authorization !== 'Bearer test-secret') return response.writeHead(403).end();
+    if (request.method === 'POST' && request.url === '/rooms') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      const ownerId = JSON.parse(raw).owner_id;
+      const id = String(nextRoom++).padStart(24, 'a');
+      const room = { id, secret: 'b'.repeat(64), address: 'standby.test', port: 30000, control_port: 8081, tls: true, owner_id: ownerId };
+      standbyRooms.set(id, room);
+      response.writeHead(201, { 'content-type': 'application/json' });
+      return response.end(JSON.stringify(room));
+    }
+    response.writeHead(404, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: 'Not found' }));
+  });
+  await new Promise(resolve => standby.listen(0, '127.0.0.1', resolve));
+  let available = 99 * 1024 * 1024;
+  const server = createApp(join(directory, 'test.db'), {
+    relay: { bind: '127.0.0.1', publicHost: '127.0.0.1', controlPort: 0, firstPort: 0, lastPort: 0 },
+    remoteRelay: { name: 'standby', url: `http://127.0.0.1:${standby.address().port}`, secret: 'test-secret' },
+    primaryMinimumAvailableBytes: 100 * 1024 * 1024,
+    primaryRecoveryAvailableBytes: 200 * 1024 * 1024,
+    primaryMemoryAvailable: () => available
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body, token) => fetch(base + path, { method: 'POST', headers: {
+    'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  try {
+    for (const username of ['Alice', 'Bob'])
+      assert.equal((await post('/v1/accounts', { username, password: 'safe password' })).status, 201);
+    const alice = (await (await post('/v1/sessions', { username: 'Alice', password: 'safe password' })).json()).token;
+    const bob = (await (await post('/v1/sessions', { username: 'Bob', password: 'safe password' })).json()).token;
+    const standbyRoom = await (await post('/v1/relay/rooms', { name: 'Standby world' }, alice)).json();
+    assert.equal(standbyRoom.address, 'standby.test');
+    assert.equal(server.relay.rooms.size, 0);
+    available = 101 * 1024 * 1024;
+    const stillStandby = await (await post('/v1/relay/rooms', { name: 'Still standby world' }, bob)).json();
+    assert.equal(stillStandby.address, 'standby.test');
+    available = 201 * 1024 * 1024;
+    const primaryRoom = await (await post('/v1/relay/rooms', { name: 'Recovered primary world' }, bob)).json();
+    assert.equal(primaryRoom.address, '127.0.0.1');
+    assert.equal(server.relay.rooms.size, 1);
+    assert.equal(standbyRooms.has(standbyRoom.id), true);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await new Promise(resolve => standby.close(resolve));
     rmSync(directory, { recursive: true, force: true });
   }
 });

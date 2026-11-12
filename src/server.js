@@ -245,6 +245,10 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       updated_at INTEGER NOT NULL,
       PRIMARY KEY(user_id, board)
     );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS relay_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );`);
   if (!db.prepare('PRAGMA table_info(listings)').all().some(column => column.name === 'relay_room_id')) {
     db.exec('ALTER TABLE listings ADD COLUMN relay_room_id TEXT');
   }
@@ -315,7 +319,13 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     ? Math.max(primaryMinimumAvailableBytes, options.primaryRecoveryAvailableBytes) : 200 * 1024 * 1024;
   const primaryMemoryAvailable = typeof options.primaryMemoryAvailable === 'function'
     ? options.primaryMemoryAvailable : availableMemoryBytes;
-  let primaryStandbyMode = false;
+  let primaryStandbyMode = query("SELECT value FROM relay_state WHERE key = 'primary_standby_mode'")?.value === '1';
+  const setPrimaryStandbyMode = enabled => {
+    if (primaryStandbyMode === enabled) return;
+    primaryStandbyMode = enabled;
+    run(`INSERT INTO relay_state (key, value) VALUES ('primary_standby_mode', ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value`, enabled ? '1' : '0');
+  };
   const relayFor = node => node === remoteRelay?.name ? remoteRelay : relay;
   const endpointForListing = async listing => {
     const backend = relayFor(listing.relay_node);
@@ -891,8 +901,8 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
         // Rooms are never migrated: this choice applies only to this new room.
         const availableBytes = primaryMemoryAvailable();
-        if (remoteRelay && availableBytes < primaryMinimumAvailableBytes) primaryStandbyMode = true;
-        else if (primaryStandbyMode && availableBytes >= primaryRecoveryAvailableBytes) primaryStandbyMode = false;
+        if (remoteRelay && availableBytes < primaryMinimumAvailableBytes) setPrimaryStandbyMode(true);
+        else if (primaryStandbyMode && availableBytes >= primaryRecoveryAvailableBytes) setPrimaryStandbyMode(false);
         const usePrimary = relay && (!remoteRelay || !primaryStandbyMode);
         const backend = usePrimary ? relay : remoteRelay;
         if (!backend) fail(503, 'No relay node is available');

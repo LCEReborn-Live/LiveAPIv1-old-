@@ -132,15 +132,16 @@ test('only new rooms move to the standby relay when primary available memory is 
   });
   await new Promise(resolve => standby.listen(0, '127.0.0.1', resolve));
   let available = 99 * 1024 * 1024;
-  const server = createApp(join(directory, 'test.db'), {
+  const options = {
     relay: { bind: '127.0.0.1', publicHost: '127.0.0.1', controlPort: 0, firstPort: 0, lastPort: 0 },
     remoteRelay: { name: 'standby', url: `http://127.0.0.1:${standby.address().port}`, secret: 'test-secret' },
     primaryMinimumAvailableBytes: 100 * 1024 * 1024,
     primaryRecoveryAvailableBytes: 200 * 1024 * 1024,
     primaryMemoryAvailable: () => available
-  });
+  };
+  let server = createApp(join(directory, 'test.db'), options);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  let base = `http://127.0.0.1:${server.address().port}`;
   const post = (path, body, token) => fetch(base + path, { method: 'POST', headers: {
     'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   try {
@@ -151,6 +152,10 @@ test('only new rooms move to the standby relay when primary available memory is 
     const standbyRoom = await (await post('/v1/relay/rooms', { name: 'Standby world' }, alice)).json();
     assert.equal(standbyRoom.address, 'standby.test');
     assert.equal(server.relay.rooms.size, 0);
+    await new Promise(resolve => server.close(resolve));
+    server = createApp(join(directory, 'test.db'), options);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${server.address().port}`;
     available = 101 * 1024 * 1024;
     const stillStandby = await (await post('/v1/relay/rooms', { name: 'Still standby world' }, bob)).json();
     assert.equal(stillStandby.address, 'standby.test');

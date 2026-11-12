@@ -157,7 +157,7 @@ export class Relay {
 
   handleControl(socket) {
     socket.setNoDelay(true);
-    readHandshake(socket, (hello, rest) => {
+    readHandshake(socket, async (hello, rest) => {
       const room = hello && typeof hello.room === 'string' ? this.rooms.get(hello.room) : null;
       if (!room || typeof hello.secret !== 'string' || !/^[a-f0-9]{64}$/.test(hello.secret)
           || !timingSafeEqual(hash(hello.secret), room.secretHash)) return socket.destroy();
@@ -209,8 +209,9 @@ export class Relay {
     if (room.pending.size >= MAX_PLAYERS_PER_ROOM || room.sockets.size >= 1 + MAX_PLAYERS_PER_ROOM * 2) return socket.destroy();
     if ([...this.rooms.values()].reduce((count, entry) => count + entry.pending.size, 0) >= this.maxPendingJoins)
       return socket.destroy();
-    readHandshake(socket, (hello, rest) => {
-      const guestId = this.authorizeJoin(room.ownerId, hello?.ticket, 'relay');
+    readHandshake(socket, async (hello, rest) => {
+      let guestId = false;
+      try { guestId = await this.authorizeJoin(room.ownerId, hello?.ticket, 'relay'); } catch {}
       if (!guestId) { audit('join_rejected', { room_id: room.id, owner_id: room.ownerId }); return socket.destroy(); }
       socket.pause();
       if (rest.length) socket.unshift(rest);

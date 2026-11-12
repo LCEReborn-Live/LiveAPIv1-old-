@@ -1,0 +1,18 @@
+[Unit]
+Description=LCEReborn Live Relay Node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/lcereborn-relay/relay.env
+WorkingDirectory=/opt/lcereborn-relay
+ExecStart=/usr/local/bin/node /opt/lcereborn-relay/src/relay-node.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isIP } from 'node:net';
 import { Relay } from './relay.js';
+import { RemoteRelay } from './remote-relay.js';
 import { RateLimiter, configuredLimit } from './rate-limit.js';
 
 const SESSION_MS = 365 * 24 * 60 * 60 * 1000;
@@ -246,6 +247,9 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
   if (!db.prepare('PRAGMA table_info(listings)').all().some(column => column.name === 'matchmaking_json')) {
     db.exec("ALTER TABLE listings ADD COLUMN matchmaking_json TEXT NOT NULL DEFAULT '{}'");
   }
+  if (!db.prepare('PRAGMA table_info(listings)').all().some(column => column.name === 'relay_node')) {
+    db.exec("ALTER TABLE listings ADD COLUMN relay_node TEXT NOT NULL DEFAULT 'primary'");
+  }
 
   const query = (sql, ...params) => db.prepare(sql).get(...params);
   const all = (sql, ...params) => db.prepare(sql).all(...params);
@@ -292,12 +296,23 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
   }, 10000);
   presenceExpiryTimer.unref?.();
 
+  const relay = options.relay ? new Relay({ ...options.relay, authorizeJoin: (ownerId, ticket) => consumeJoinTicket(ownerId, ticket, 'relay'),
+    onRoomState: () => notifyAll() }) : null;
+  const remoteRelay = options.remoteRelay ? new RemoteRelay(options.remoteRelay) : null;
+  const primaryReserveAt = Number.isInteger(options.primaryReserveAt) ? options.primaryReserveAt : (relay?.maxRooms ?? 0);
+  const relayFor = node => node === remoteRelay?.name ? remoteRelay : relay;
+  const endpointForListing = async listing => {
+    const backend = relayFor(listing.relay_node);
+    if (!backend) return null;
+    return backend === relay ? backend.connectedRoomFor(Number(listing.owner_id)) : backend.endpointFor(Number(listing.owner_id));
+  };
   const listingStates = new Map();
-  const listingSweep = () => {
+  const listingSweep = async () => {
     const now = Date.now();
     const next = new Map();
     for (const listing of all('SELECT owner_id, updated_at, relay_room_id FROM listings')) {
-      const relayEndpoint = relay?.connectedRoomFor(Number(listing.owner_id)) || null;
+      let relayEndpoint = null;
+      try { relayEndpoint = await endpointForListing(listing); } catch {}
       const available = listing.relay_room_id ? Boolean(relayEndpoint)
         : listing.updated_at > now - LISTING_MS;
       next.set(Number(listing.owner_id), available);
@@ -310,7 +325,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     for (const entry of next) listingStates.set(...entry);
     if (changed) notifyAll();
   };
-  const listingExpiryTimer = setInterval(listingSweep, 5000);
+  const listingExpiryTimer = setInterval(() => { void listingSweep(); }, 5000);
   listingExpiryTimer.unref?.();
 
   function consumeJoinTicket(ownerId, ticket, route = 'direct') {
@@ -320,15 +335,11 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     run('DELETE FROM join_tickets WHERE token_hash = ?', tokenHash(ticket));
     const listing = query('SELECT visibility, updated_at, relay_room_id FROM listings WHERE owner_id = ?', ownerId);
     if (!listing || !canJoin(ownerId, row.guest_id, listing.visibility)) return false;
-    const liveRelay = relay?.connectedRoomFor(ownerId);
-    if (listing.updated_at <= Date.now() - LISTING_MS && !liveRelay) return false;
-    if (listing.relay_room_id && !liveRelay) return false;
+    if (listing.updated_at <= Date.now() - LISTING_MS && !listing.relay_room_id) return false;
     if (route === 'direct') console.log(JSON.stringify({ time: new Date().toISOString(), component: 'live-api',
       event: 'direct_ticket_consumed', owner_id: ownerId, guest_id: Number(row.guest_id) }));
     return Number(row.guest_id);
   }
-  const relay = options.relay ? new Relay({ ...options.relay, authorizeJoin: consumeJoinTicket,
-    onRoomState: () => notifyAll() }) : null;
   const online = user => user.last_seen >= Date.now() - PRESENCE_MS;
   const presenceInfo = user => ({ online: online(user), presence: online(user) ? user.presence_status : 'offline',
     activity: online(user) ? user.game_activity : '' });
@@ -408,6 +419,13 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       }
       const path = url.pathname.startsWith('/v1/') ? url.pathname.slice(3) : url.pathname;
       const route = `${request.method} ${path}`;
+      if (route === 'POST /internal/relay/authorize') {
+        const secret = process.env.LIVE_RELAY_AUTH_SECRET || '';
+        if (!secret || request.headers['x-live-relay-secret'] !== secret) return respond(response, 403, { error: 'Forbidden' });
+        const body = await readBody(request);
+        const guestId = consumeJoinTicket(Number(body.owner_id), body.ticket, 'relay');
+        return respond(response, guestId ? 200 : 403, guestId ? { guest_id: guestId } : { error: 'Invalid ticket' });
+      }
       if (route !== 'GET /health' && route !== 'GET /events') {
         const policy = ratePolicy(route);
         enforceRate(`${policy}:ip`, requestAddress(request), rateLimits[policy][0]);
@@ -735,19 +753,20 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         return respond(response, 200, { ok: true });
       }
       if (route === 'GET /servers') {
-        const rows = all(`SELECT l.owner_id, l.name, l.address, l.port, l.updated_at, l.relay_room_id, l.visibility, l.direct_ticketed, l.matchmaking_json, u.username AS owner
+        const rows = all(`SELECT l.owner_id, l.name, l.address, l.port, l.updated_at, l.relay_room_id, l.relay_node, l.visibility, l.direct_ticketed, l.matchmaking_json, u.username AS owner
           FROM listings l JOIN users u ON u.id = l.owner_id ORDER BY l.updated_at DESC`);
-        const servers = rows.flatMap(row => {
-          const { owner_id, relay_room_id, matchmaking_json, ...listing } = row;
-          if (!canJoin(owner_id, user.id, row.visibility)) return [];
-          const relayEndpoint = relay?.connectedRoomFor(owner_id) || null;
-          if (relay_room_id && !relayEndpoint) return [];
-          if (row.updated_at <= Date.now() - LISTING_MS && !relayEndpoint) return [];
+        const servers = [];
+        for (const row of rows) {
+          const { owner_id, relay_room_id, relay_node, matchmaking_json, ...listing } = row;
+          if (!canJoin(owner_id, user.id, row.visibility)) continue;
+          const relayEndpoint = await endpointForListing(row);
+          if (relay_room_id && !relayEndpoint) continue;
+          if (row.updated_at <= Date.now() - LISTING_MS && !relayEndpoint) continue;
           const isRelay = Boolean(relay_room_id);
           let matchmaking = {};
           try { matchmaking = JSON.parse(matchmaking_json || '{}'); } catch {}
-          return [{ owner_id, ...listing, matchmaking, direct: isRelay ? null : { address: row.address, port: row.port }, relay: relayEndpoint }];
-        });
+          servers.push({ owner_id, ...listing, matchmaking, direct: isRelay ? null : { address: row.address, port: row.port }, relay: relayEndpoint });
+        }
         return respond(response, 200, { servers });
       }
       if (route === 'GET /game-invites') {
@@ -768,9 +787,9 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       const joinTicket = /^POST \/servers\/(\d+)\/join-ticket$/.exec(route);
       if (joinTicket) {
         const ownerId = routeId(joinTicket[1]);
-        const listing = query('SELECT visibility, updated_at, relay_room_id FROM listings WHERE owner_id = ?', ownerId);
+        const listing = query('SELECT visibility, updated_at, relay_room_id, relay_node, owner_id FROM listings WHERE owner_id = ?', ownerId);
         if (!listing || !canJoin(ownerId, user.id, listing.visibility)) fail(404, 'Game not found');
-        const liveRelay = relay?.connectedRoomFor(ownerId);
+        const liveRelay = await endpointForListing(listing);
         if (listing.updated_at <= Date.now() - LISTING_MS && !liveRelay) fail(404, 'Game not available');
         if (listing.relay_room_id && !liveRelay) fail(404, 'Game not available');
         const ticket = randomBytes(32).toString('hex');
@@ -848,47 +867,57 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         return respond(response, 200, { ok: true });
       }
       if (route === 'POST /relay/rooms') {
-        if (!relay) fail(503, 'Relay is disabled');
+        if (!relay && !remoteRelay) fail(503, 'Relay is disabled');
         const body = await readBody(request);
         if (typeof body.name !== 'string' || body.name.length < 1 || body.name.length > 64) fail(400, 'Server name must be 1–64 characters');
         const mode = visibility(body.visibility, 'friends');
         const matchmaking = validateMatchmaking(body.matchmaking);
         if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
-        const room = await relay.createRoom(user.id);
+        const usePrimary = relay && (relay.rooms.size < primaryReserveAt || !remoteRelay);
+        const backend = usePrimary ? relay : remoteRelay;
+        const room = await backend.createRoom(user.id);
+        const relayNode = usePrimary ? 'primary' : remoteRelay.name;
         console.log(JSON.stringify({ time: new Date().toISOString(), component: 'live-api', event: 'world_published',
           room_id: room.id, owner_id: user.id, owner: user.username, name: body.name, visibility: mode }));
         run('DELETE FROM game_invites WHERE owner_id = ?', user.id);
         run('DELETE FROM game_members WHERE owner_id = ?', user.id);
         run('DELETE FROM join_tickets WHERE owner_id = ?', user.id);
         run('INSERT INTO game_members VALUES (?, ?)', user.id, user.id);
-        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, visibility, direct_ticketed, matchmaking_json) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, relay_node, visibility, direct_ticketed, matchmaking_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
           ON CONFLICT(owner_id) DO UPDATE SET name = excluded.name, address = excluded.address,
           port = excluded.port, updated_at = excluded.updated_at, relay_room_id = excluded.relay_room_id,
-          visibility = excluded.visibility, direct_ticketed = 0, matchmaking_json = excluded.matchmaking_json`, user.id, body.name, room.address, room.port, Date.now(), room.id, mode, JSON.stringify(matchmaking));
+          relay_node = excluded.relay_node, visibility = excluded.visibility, direct_ticketed = 0, matchmaking_json = excluded.matchmaking_json`, user.id, body.name, room.address, room.port, Date.now(), room.id, relayNode, mode, JSON.stringify(matchmaking));
         notifyAll();
         return respond(response, 201, room);
       }
       const relayListing = /^PUT \/relay\/rooms\/([a-f0-9]{24})\/listing$/.exec(route);
       if (relayListing) {
-        const room = relay?.rooms.get(relayListing[1]);
-        if (!room || room.ownerId !== user.id) fail(404, 'Relay room not found');
+        const current = query('SELECT relay_node FROM listings WHERE owner_id = ? AND relay_room_id = ?', user.id, relayListing[1]);
+        const backend = current && relayFor(current.relay_node);
+        if (!backend) fail(404, 'Relay room not found');
+        const room = backend === relay ? relay.rooms.get(relayListing[1]) : await backend.room(relayListing[1]);
+        if (!room || Number(room.ownerId ?? room.owner_id) !== user.id) fail(404, 'Relay room not found');
         const body = await readBody(request);
         if (typeof body.name !== 'string' || body.name.length < 1 || body.name.length > 64) fail(400, 'Server name must be 1–64 characters');
         const mode = visibility(body.visibility, 'friends');
         const matchmaking = validateMatchmaking(body.matchmaking);
         if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
-        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, visibility, direct_ticketed, matchmaking_json) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+        run(`INSERT INTO listings (owner_id, name, address, port, updated_at, relay_room_id, relay_node, visibility, direct_ticketed, matchmaking_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
           ON CONFLICT(owner_id) DO UPDATE SET name = excluded.name, address = excluded.address,
           port = excluded.port, updated_at = excluded.updated_at, relay_room_id = excluded.relay_room_id,
-          visibility = excluded.visibility, direct_ticketed = 0, matchmaking_json = excluded.matchmaking_json`,
-          user.id, body.name, relay.publicHost, room.port, Date.now(), room.id, mode, JSON.stringify(matchmaking));
+          relay_node = excluded.relay_node, visibility = excluded.visibility, direct_ticketed = 0, matchmaking_json = excluded.matchmaking_json`,
+          user.id, body.name, room.address || relay.publicHost, room.port, Date.now(), room.id, current.relay_node, mode, JSON.stringify(matchmaking));
         notifyAll();
         return respond(response, 200, { ok: true });
       }
       const removeRoom = /^DELETE \/relay\/rooms\/([a-f0-9]{24})$/.exec(route);
       if (removeRoom) {
-        const room = relay?.rooms.get(removeRoom[1]);
-        if (!room || room.ownerId !== user.id || !await relay.removeRoom(removeRoom[1], user.id)) fail(404, 'Relay room not found');
+        const current = query('SELECT relay_node FROM listings WHERE owner_id = ? AND relay_room_id = ?', user.id, removeRoom[1]);
+        const backend = current ? relayFor(current.relay_node)
+          : (relay?.rooms.has(removeRoom[1]) ? relay : remoteRelay);
+        if (!backend) fail(404, 'Relay room not found');
+        const room = backend === relay ? relay.rooms.get(removeRoom[1]) : await backend.room(removeRoom[1]);
+        if (!room || Number(room.ownerId ?? room.owner_id) !== user.id || !await backend.removeRoom(removeRoom[1], user.id)) fail(404, 'Relay room not found');
         const deleted = run('DELETE FROM listings WHERE owner_id = ? AND relay_room_id = ?', user.id, room.id);
         if (deleted.changes) {
           run('DELETE FROM game_invites WHERE owner_id = ?', user.id);
@@ -945,7 +974,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       tlsOptions: hasRelayTls
         ? { cert: readFileSync(process.env.LIVE_RELAY_TLS_CERT), key: readFileSync(process.env.LIVE_RELAY_TLS_KEY) }
         : null
-    } : null
+    } : null,
+    remoteRelay: process.env.LIVE_REMOTE_RELAY_TWO_URL && process.env.LIVE_REMOTE_RELAY_TWO_SECRET ? {
+      name: process.env.LIVE_REMOTE_RELAY_TWO_NAME || 'relaytwo',
+      url: process.env.LIVE_REMOTE_RELAY_TWO_URL,
+      secret: process.env.LIVE_REMOTE_RELAY_TWO_SECRET
+    } : null,
+    primaryReserveAt: configuredLimit('LIVE_RELAY_PRIMARY_RESERVE_AT', configuredLimit('LIVE_RELAY_MAX_ROOMS', 32))
   });
   (app.relay ? app.relay.ready : Promise.resolve()).then(() => app.listen(port, host, () => {
     console.log(`LCEReborn Live listening on http://${host}:${port}`);

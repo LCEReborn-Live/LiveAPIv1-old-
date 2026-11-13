@@ -19,6 +19,7 @@ const STATIC_FILES = new Map([
   ['/authorize', ['authorize.html', 'text/html; charset=utf-8']],
   ['/authorize.js', ['authorize.js', 'text/javascript; charset=utf-8']],
   ['/i18n.js', ['i18n.js', 'text/javascript; charset=utf-8']],
+  ['/live-banner.png', ['assets/live-banner.png', 'image/png']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/skinview3d.js', ['skinview3d.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],

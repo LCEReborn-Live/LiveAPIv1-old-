@@ -63,8 +63,14 @@ async function checkConnection() {
     if (!response.ok) throw new Error();
     const health = await response.json();
     document.querySelector('.relay-panel').hidden = health.relay === 'disabled';
+    $('service-state').textContent = t('Служба Live');
+    $('service-state').parentElement.classList.add('is-online');
+    $('service-state').parentElement.classList.remove('is-offline');
   } catch {
     document.querySelector('.relay-panel').hidden = true;
+    $('service-state').textContent = t('Нет соединения');
+    $('service-state').parentElement.classList.remove('is-online');
+    $('service-state').parentElement.classList.add('is-offline');
   }
 }
 
@@ -186,6 +192,11 @@ function row(title, subtitle, actions = [], avatarUrl = null) {
     avatar.hidden = true;
     renderSkinFace(avatarUrl, avatar);
     item.append(avatar);
+    const fallback = document.createElement('span');
+    fallback.className = 'item-avatar avatar-placeholder';
+    fallback.setAttribute('aria-hidden', 'true');
+    fallback.textContent = title.slice(0, 1).toUpperCase();
+    item.append(fallback);
   }
   item.append(words, buttons);
   return item;
@@ -308,6 +319,7 @@ async function loadDashboard(refreshCosmetics = true) {
     ]);
     if (!isAccountPage) { location.assign('/account'); return; }
     $('account-name').textContent = me.username;
+    $('profile-initial').textContent = me.username.slice(0, 1).toUpperCase();
     if (refreshCosmetics) await showCosmetics(me, cosmetics);
     authView.hidden = true;
     accountView.hidden = false;
@@ -315,20 +327,33 @@ async function loadDashboard(refreshCosmetics = true) {
     void connectLiveEvents();
     $('friend-count').textContent = friends.friends.length;
     $('server-count').textContent = catalog.servers.length;
+    const onlineCount = friends.friends.filter(friend => friend.online).length;
+    $('online-friend-count').textContent = onlineCount;
+    $('summary-world-count').textContent = catalog.servers.length;
+    $('summary-request-count').textContent = incoming.incoming.length;
+    $('nav-friend-count').textContent = onlineCount;
+    $('nav-friend-count').hidden = onlineCount === 0;
+    $('nav-request-count').textContent = incoming.incoming.length;
+    $('nav-request-count').hidden = incoming.incoming.length === 0;
     const friendList = $('friends-list');
-    friendList.replaceChildren(...friends.friends.map(friend => row(friend.username, `${friend.online ? '● ' : ''}${friendPresence(friend)}`, [
-      { label: t('Удалить'), run: () => action('DELETE', `/friends/${friend.id}`, null, t('Друг удалён')) }
-    ], skinUrl(friend.id, 'skin', friend.cosmetics_updated_at || 0))));
+    const sortedFriends = [...friends.friends].sort((a, b) => Number(b.online) - Number(a.online) || a.username.localeCompare(b.username));
+    friendList.replaceChildren(...sortedFriends.map(friend => {
+      const card = row(friend.username, `${friend.online ? '● ' : ''}${friendPresence(friend)}`, [
+        { label: t('Удалить'), run: () => action('DELETE', `/friends/${friend.id}`, null, t('Друг удалён')) }
+      ], skinUrl(friend.id, 'skin', friend.cosmetics_updated_at || 0));
+      card.classList.add('friend-card', friend.online ? 'is-online' : 'is-offline');
+      return card;
+    }));
     if (!friends.friends.length) empty(friendList, t('Пока нет друзей. Добавь первого по имени.'));
     const requestList = $('requests-list');
     requestList.replaceChildren(
       ...incoming.incoming.map(person => row(person.username, t('Хочет добавить тебя'), [
         { label: t('Принять'), run: () => action('POST', `/friends/requests/${person.id}/accept`, null, t('Заявка принята')) },
         { label: t('Отклонить'), run: () => action('DELETE', `/friends/requests/${person.id}`, null, t('Заявка отклонена')) }
-      ])),
+      ], skinUrl(person.id, 'skin'))),
       ...sent.sent.map(person => row(person.username, t('Заявка отправлена'), [
         { label: t('Отменить'), run: () => action('DELETE', `/friends/requests/sent/${person.id}`, null, t('Заявка отменена')) }
-      ]))
+      ], skinUrl(person.id, 'skin')))
     );
     if (!incoming.incoming.length && !sent.sent.length) empty(requestList, t('Новых заявок нет.'));
     const serverList = $('servers-list');
@@ -423,9 +448,23 @@ window.addEventListener('lce-language-change', () => {
   setMessage(accountMessage, '');
   setMessage($('cosmetics-message'), '');
   renderRelayResult();
+  $('service-state').textContent = t($('service-state').parentElement.classList.contains('is-online') ? 'Служба Live' : 'Нет соединения');
   if (token) void loadDashboard(false);
 });
 
+function markNavigation() {
+  const selected = isAccountPage ? location.hash.slice(1) || 'friends' : 'home';
+  for (const link of document.querySelectorAll('[data-nav]')) {
+    const active = link.dataset.nav === selected;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  if (location.hash === '#connection-tools') $('connection-tools').open = true;
+}
+window.addEventListener('hashchange', markNavigation);
+markNavigation();
 void checkConnection();
+setInterval(() => void checkConnection(), 60000);
 if (token) void loadDashboard();
 

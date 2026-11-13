@@ -2,6 +2,10 @@
   const translations = {
     'Место для совместной игры': 'A place to play together', 'Главная': 'Home', 'Миры': 'Worlds', 'Мой персонаж': 'My character',
     'Вернуться в кабинет': 'Back to dashboard',
+    'ВНУТРИ ИГРЫ': 'INSIDE THE GAME', 'Немного о том, что тебя ждёт.': 'A little of what awaits.', 'Настоящие моменты из LCEReborn Live.': 'Real moments from LCEReborn Live.',
+    'ИГРАЙТЕ ВМЕСТЕ': 'PLAY TOGETHER', 'Найди свой следующий матч.': 'Find your next match.', 'Battle, Tumble, Glide. Ещё один раунд с друзьями.': 'Battle, Tumble, Glide. One more round with friends.',
+    'ОСТАВЬ СВОЙ СЛЕД': 'MAKE YOUR MARK', 'Место в таблице лидеров.': 'A place on the board.', 'Твои приключения — в глобальных таблицах лидеров.': 'Your adventures, shared on the global leaderboards.',
+    'Поиск матча в мини-играх LCEReborn Live': 'Mini-game matchmaking in LCEReborn Live', 'Глобальная таблица игроков LCEReborn Live': 'Global player leaderboards in LCEReborn Live',
     'Всё для следующей игры.': 'Made for your next session.', 'Открытый код': 'Open source',
     'ТВОЙ LIVE': 'YOUR LIVE SPACE', 'Рады тебя видеть.': 'Good to see you.',
     'ЛЕГЕНДА ПРОДОЛЖАЕТСЯ': 'THE LEGACY LIVES ON', 'Продолжи там, где остались лучшие воспоминания.': 'Pick up where the good times left off.',

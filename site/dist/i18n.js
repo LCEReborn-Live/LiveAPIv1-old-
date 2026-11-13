@@ -2,6 +2,7 @@
   const translations = {
     'Место для совместной игры': 'A place to play together', 'Главная': 'Home', 'Миры': 'Worlds', 'Мой персонаж': 'My character',
     'Вернуться в кабинет': 'Back to dashboard',
+    '{count} в сети': '{count} online', 'Активные аккаунты на сайте, в лаунчере и игре': 'Active accounts across the website, launcher and game',
     'ВНУТРИ ИГРЫ': 'INSIDE THE GAME', 'Немного о том, что тебя ждёт.': 'A little of what awaits.', 'Настоящие моменты из LCEReborn Live.': 'Real moments from LCEReborn Live.',
     'ИГРАЙТЕ ВМЕСТЕ': 'PLAY TOGETHER', 'Найди свой следующий матч.': 'Find your next match.', 'Battle, Tumble, Glide. Ещё один раунд с друзьями.': 'Battle, Tumble, Glide. One more round with friends.',
     'ОСТАВЬ СВОЙ СЛЕД': 'MAKE YOUR MARK', 'Место в таблице лидеров.': 'A place on the board.', 'Твои приключения — в глобальных таблицах лидеров.': 'Your adventures, shared on the global leaderboards.',
@@ -137,8 +138,8 @@
       const target = node;
       bind(target.nodeValue, value => { target.nodeValue = value; });
     }
-    for (const element of document.querySelectorAll('[placeholder], [aria-label], [alt], meta[name="description"]')) {
-      for (const attribute of ['placeholder', 'aria-label', 'alt', ...(element.tagName === 'META' ? ['content'] : [])]) {
+    for (const element of document.querySelectorAll('[placeholder], [aria-label], [alt], [title], meta[name="description"]')) {
+      for (const attribute of ['placeholder', 'aria-label', 'alt', 'title', ...(element.tagName === 'META' ? ['content'] : [])]) {
         if (element.hasAttribute(attribute)) bind(element.getAttribute(attribute), value => element.setAttribute(attribute, value));
       }
     }

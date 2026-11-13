@@ -492,7 +492,10 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         });
         return;
       }
-      if (route === 'GET /health') return respond(response, 200, { ok: true, service: 'LCEReborn Live', relay: relay ? 'embedded' : 'disabled' });
+      if (route === 'GET /health') return respond(response, 200, {
+        ok: true, service: 'LCEReborn Live', relay: relay ? 'embedded' : 'disabled',
+        online_users: Number(query('SELECT COUNT(*) AS count FROM users WHERE last_seen >= ?', Date.now() - PRESENCE_MS).count)
+      });
       const cosmeticFile = /^\/users\/(\d+)\/(skin|cape)$/.exec(path);
       if (request.method === 'GET' && cosmeticFile) {
         const userId = routeId(cosmeticFile[1]);

@@ -57,7 +57,7 @@ For mini-game matchmaking, add `"matchmaking":{"enabled":true,"mini_game_id":1,"
 
 | Method and path | Contract |
 | --- | --- |
-| `GET /health` | Public service status |
+| `GET /health` | Public service status and `online_users`: unique accounts active in the last 90 seconds across website, launcher and game. Multiple sessions for an account count once; anonymous visitors are not counted. |
 | `GET /me/cosmetics` | Skin/cape flags and update timestamp |
 | `PUT /me/cosmetics/skin` | Raw `image/png`, 64×64, up to 512 KiB |
 | `PUT /me/cosmetics/cape` | Raw `image/png`, 64×32, up to 512 KiB |

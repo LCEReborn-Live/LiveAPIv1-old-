@@ -24,6 +24,7 @@ let dashboardRefreshTimer = null;
 let dashboardNeedsCosmetics = false;
 let skinViewer = null;
 let lastRelayRoom = null;
+let onlineUsers = null;
 if ('BroadcastChannel' in window) {
   const channel = new BroadcastChannel('lce-live-auth');
   channel.onmessage = event => {
@@ -57,16 +58,25 @@ async function request(method, path, body) {
   return data;
 }
 
+function renderOnlineUsers() {
+  $('online-users').hidden = onlineUsers === null;
+  $('online-users').textContent = onlineUsers === null ? '' : t('{count} в сети', { count: onlineUsers });
+}
+
 async function checkConnection() {
   try {
     const response = await fetch(apiUrl('/health'), { signal: AbortSignal.timeout(4000) });
     if (!response.ok) throw new Error();
     const health = await response.json();
+    onlineUsers = Number.isSafeInteger(health.online_users) && health.online_users >= 0 ? health.online_users : null;
+    renderOnlineUsers();
     document.querySelector('.relay-panel').hidden = health.relay === 'disabled';
     $('service-state').textContent = t('Служба Live');
     $('service-state').parentElement.classList.add('is-online');
     $('service-state').parentElement.classList.remove('is-offline');
   } catch {
+    onlineUsers = null;
+    renderOnlineUsers();
     document.querySelector('.relay-panel').hidden = true;
     $('service-state').textContent = t('Нет соединения');
     $('service-state').parentElement.classList.remove('is-online');
@@ -324,6 +334,7 @@ async function loadDashboard(refreshCosmetics = true) {
     if (!isAccountPage) {
       await request('GET', '/me');
       updateAccountNavigation();
+      startPresence();
       return;
     }
     const [me, friends, incoming, sent, catalog, cosmetics] = await Promise.all([
@@ -457,6 +468,7 @@ function renderRelayResult() {
 }
 
 window.addEventListener('lce-language-change', () => {
+  renderOnlineUsers();
   updateAccountNavigation();
   setAuthMode(authMode);
   setMessage(accountMessage, '');
@@ -480,6 +492,6 @@ window.addEventListener('hashchange', markNavigation);
 markNavigation();
 updateAccountNavigation();
 void checkConnection();
-setInterval(() => void checkConnection(), 60000);
+setInterval(() => void checkConnection(), 15000);
 if (token) void loadDashboard();
 

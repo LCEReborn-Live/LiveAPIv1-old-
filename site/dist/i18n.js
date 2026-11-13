@@ -4,6 +4,7 @@
     'Вернуться в кабинет': 'Back to dashboard',
     'Создано с любовью': 'Made with love',
     'Присоединиться': 'Join', 'Продолжим в лаунчере.': 'Continue in the launcher.', 'Закрыть': 'Close', 'Открыть лаунчер': 'Open launcher',
+    'Игроки не найдены': 'No players found', 'Не удалось найти игроков': 'Could not search players', 'Подсказки игроков': 'Player suggestions',
     'Нужен лаунчер версии 1.1.2 или новее.': 'Requires launcher 1.1.2 or later.',
     'Браузер может попросить открыть LCEReborn Live. Войдите там в аккаунт, чтобы присоединиться к миру друга.': "Your browser may ask to open LCEReborn Live. Sign in there to join your friend's world.",
     'Используете portable-версию? Откройте Friends в обновлённом лаунчере и нажмите Enable browser joins.': 'Using a portable copy? Open Friends in the updated launcher and select Enable browser joins.',

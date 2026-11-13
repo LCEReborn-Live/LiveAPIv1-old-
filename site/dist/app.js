@@ -25,6 +25,9 @@ let dashboardNeedsCosmetics = false;
 let skinViewer = null;
 let lastRelayRoom = null;
 let onlineUsers = null;
+let friendSearchTimer = null;
+let friendSearchController = null;
+let friendSearchSequence = 0;
 if ('BroadcastChannel' in window) {
   const channel = new BroadcastChannel('lce-live-auth');
   channel.onmessage = event => {
@@ -287,6 +290,88 @@ function renderSkinFace(url, imageElement) {
   source.src = url;
 }
 
+function hideFriendSuggestions() {
+  const list = $('friend-suggestions');
+  if (!list) return;
+  list.hidden = true;
+  $('friend-name')?.setAttribute('aria-expanded', 'false');
+}
+
+function showFriendSuggestionMessage(message) {
+  const list = $('friend-suggestions');
+  const note = document.createElement('div');
+  note.className = 'friend-suggestion-note';
+  note.textContent = message;
+  list.replaceChildren(note);
+  list.hidden = false;
+  $('friend-name').setAttribute('aria-expanded', 'true');
+}
+
+function renderFriendSuggestions(users) {
+  const list = $('friend-suggestions');
+  if (!users.length) {
+    showFriendSuggestionMessage(t('Игроки не найдены'));
+    return;
+  }
+  list.replaceChildren(...users.slice(0, 3).map(user => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'friend-suggestion';
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-label', user.username);
+    option.addEventListener('pointerdown', event => event.preventDefault());
+    option.addEventListener('click', () => {
+      $('friend-name').value = user.username;
+      hideFriendSuggestions();
+      $('friend-form').querySelector('button[type="submit"]').focus();
+    });
+
+    const avatarWrap = document.createElement('span');
+    avatarWrap.className = 'friend-suggestion-avatar';
+    const initials = document.createElement('span');
+    initials.className = 'friend-suggestion-initial';
+    initials.textContent = user.username.slice(0, 1).toUpperCase();
+    const avatar = new Image();
+    avatar.alt = '';
+    avatar.hidden = true;
+    avatar.addEventListener('load', () => initials.hidden = true);
+    renderSkinFace(skinUrl(user.id, 'skin', user.cosmetics_updated_at || 0), avatar);
+    avatarWrap.append(avatar, initials);
+
+    const name = document.createElement('span');
+    name.className = 'friend-suggestion-name';
+    name.textContent = user.username;
+    const addIcon = document.createElement('span');
+    addIcon.className = 'friend-suggestion-icon';
+    addIcon.setAttribute('aria-hidden', 'true');
+    addIcon.innerHTML = '<svg class="icon"><use href="#icon-plus"/></svg>';
+    option.append(avatarWrap, name, addIcon);
+    return option;
+  }));
+  list.hidden = false;
+  $('friend-name').setAttribute('aria-expanded', 'true');
+}
+
+async function searchFriendNames(prefix) {
+  const sequence = ++friendSearchSequence;
+  friendSearchController?.abort();
+  friendSearchController = new AbortController();
+  try {
+    const url = new URL(apiUrl('/users/search'));
+    url.searchParams.set('q', prefix);
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${token}` }, signal: friendSearchController.signal
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || t('Не удалось найти игроков'));
+    if (sequence === friendSearchSequence && $('friend-name').value.trim() === prefix)
+      renderFriendSuggestions(data.users || []);
+  } catch (error) {
+    if (error.name !== 'AbortError' && sequence === friendSearchSequence)
+      showFriendSuggestionMessage(t('Не удалось найти игроков'));
+  }
+}
+
 async function showCosmetics(user, cosmetics) {
   const imageUrl = skinUrl(user.id, 'skin', cosmetics.updated_at);
   const profileAvatar = $('profile-avatar');
@@ -484,8 +569,45 @@ $('cape-remove').addEventListener('click', () => void removeCosmetic('cape'));
 $('friend-form').addEventListener('submit', event => {
   event.preventDefault();
   const username = $('friend-name').value.trim();
+  if (friendSearchTimer) clearTimeout(friendSearchTimer);
+  friendSearchController?.abort();
+  hideFriendSuggestions();
   $('friend-name').value = '';
   void action('POST', '/friends/requests', { username }, t('Заявка отправлена'));
+});
+$('friend-name').addEventListener('input', event => {
+  if (friendSearchTimer) clearTimeout(friendSearchTimer);
+  friendSearchController?.abort();
+  const prefix = event.target.value.trim();
+  if (prefix.length < 2 || !/^[A-Za-z0-9_]+$/.test(prefix) || !token) {
+    hideFriendSuggestions();
+    return;
+  }
+  friendSearchTimer = setTimeout(() => void searchFriendNames(prefix), 250);
+});
+$('friend-name').addEventListener('keydown', event => {
+  if (event.key === 'Escape') hideFriendSuggestions();
+  if (event.key === 'ArrowDown' && !$('friend-suggestions').hidden) {
+    event.preventDefault();
+    $('friend-suggestions').querySelector('.friend-suggestion')?.focus();
+  }
+});
+$('friend-suggestions').addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    hideFriendSuggestions();
+    $('friend-name').focus();
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  const options = [...$('friend-suggestions').querySelectorAll('.friend-suggestion')];
+  const index = options.indexOf(document.activeElement);
+  const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
+  event.preventDefault();
+  if (next >= 0 && next < options.length) options[next].focus();
+  else if (event.key === 'ArrowUp' && index === 0) $('friend-name').focus();
+});
+document.addEventListener('pointerdown', event => {
+  if (!event.target.closest('#friend-form, #friend-suggestions')) hideFriendSuggestions();
 });
 $('server-form').addEventListener('submit', event => {
   event.preventDefault();

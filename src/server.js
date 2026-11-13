@@ -725,6 +725,21 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
           ...publicUser(friend, online(friend)), ...presenceInfo(friend), cosmetics_updated_at: friend.cosmetics_updated_at || 0
         })) });
       }
+      if (route === 'GET /users/search') {
+        const prefix = url.searchParams.get('q') || '';
+        if (!/^[A-Za-z0-9_]{2,20}$/.test(prefix)) fail(400, 'Enter at least 2 valid username characters');
+        const matches = all(`SELECT u.id, u.username, c.updated_at AS cosmetics_updated_at FROM users u
+          LEFT JOIN user_cosmetics c ON c.user_id = u.id
+          WHERE substr(u.username, 1, length(?)) = ? COLLATE NOCASE AND u.id != ?
+            AND NOT EXISTS (SELECT 1 FROM friendships f WHERE
+              (f.user_a = ? AND f.user_b = u.id) OR (f.user_b = ? AND f.user_a = u.id))
+            AND NOT EXISTS (SELECT 1 FROM friend_requests r WHERE
+              (r.sender_id = ? AND r.recipient_id = u.id) OR (r.recipient_id = ? AND r.sender_id = u.id))
+          ORDER BY u.username COLLATE NOCASE LIMIT 3`, prefix, prefix, user.id, user.id, user.id, user.id, user.id);
+        return respond(response, 200, { users: matches.map(match => ({
+          id: Number(match.id), username: match.username, cosmetics_updated_at: match.cosmetics_updated_at || 0
+        })) });
+      }
       if (route === 'GET /friends/requests') {
         const incoming = all(`SELECT u.id, u.username FROM friend_requests r JOIN users u ON u.id = r.sender_id
           WHERE r.recipient_id = ? ORDER BY u.username`, user.id);

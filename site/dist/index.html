@@ -6,9 +6,9 @@
   <meta name="description" content="LCEReborn Live — friends and shared LCEReborn worlds in one place.">
   <title>LCEReborn Live — play together</title>
   <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=15">
+  <link rel="stylesheet" href="/styles.css?v=16">
   <script src="/i18n.js?v=8"></script>
-  <script src="/skinview3d.js?v=1" defer></script><script src="/app.js?v=18" defer></script>
+  <script src="/skinview3d.js?v=1" defer></script><script src="/app.js?v=19" defer></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -79,7 +79,7 @@
             <div class="account-head"><div class="account-profile"><div class="avatar-frame"><img id="profile-avatar" class="profile-avatar" alt="Player avatar"><span id="profile-initial" class="profile-initial" aria-hidden="true"></span><span class="avatar-online" aria-hidden="true"></span></div><div><span class="account-overline">MY LIVE SPACE</span><h2 id="account-name">Player</h2><p>Your friends and servers, always close by.</p></div></div><div class="account-actions"><button id="refresh-data" class="button button-small button-outline" type="button">Refresh</button><button id="logout" class="button button-small button-quiet" type="button">Sign out</button></div></div>
             <div class="account-summary"><a href="#friends"><svg class="icon"><use href="#icon-friends"/></svg><strong id="online-friend-count">0</strong><span>Friends online</span></a><a href="#worlds"><svg class="icon"><use href="#icon-world"/></svg><strong id="summary-world-count">0</strong><span>Worlds to join</span></a><a href="#requests"><svg class="icon"><use href="#icon-mail"/></svg><strong id="summary-request-count">0</strong><span>Incoming requests</span></a></div>
             <div class="account-grid">
-              <section class="panel friends-panel" id="friends"><div class="panel-title"><div><p class="section-kicker">YOUR COMMUNITY</p><h3>Friends</h3></div><span id="friend-count" class="count-pill">0</span></div><form id="friend-form" class="inline-form"><input id="friend-name" aria-label="Friend's username" placeholder="Add a friend by username" required><button type="submit" class="button button-primary button-small"><svg class="icon"><use href="#icon-plus"/></svg><span>Add</span></button></form><div id="friends-list" class="item-list friend-grid"></div></section>
+              <section class="panel friends-panel" id="friends"><div class="panel-title"><div><p class="section-kicker">YOUR COMMUNITY</p><h3>Friends</h3></div><span id="friend-count" class="count-pill">0</span></div><form id="friend-form" class="inline-form"><input id="friend-name" aria-label="Friend's username" aria-autocomplete="list" aria-controls="friend-suggestions" aria-expanded="false" placeholder="Add a friend by username" autocomplete="off" required><button type="submit" class="button button-primary button-small"><svg class="icon"><use href="#icon-plus"/></svg><span>Add</span></button></form><div id="friend-suggestions" class="friend-suggestions" role="listbox" aria-label="Player suggestions" hidden></div><div id="friends-list" class="item-list friend-grid"></div></section>
               <section class="panel worlds-panel" id="worlds"><div class="panel-title"><div><p class="section-kicker">READY WHEN YOU ARE</p><h3>Game servers</h3></div><span id="server-count" class="count-pill">0</span></div><p class="panel-description">An open world is an invitation to play.</p><div id="servers-list" class="item-list"></div><a class="quiet-link" href="#connection-tools">Connection tools <span aria-hidden="true">↗</span></a></section>
             </div>
             <section class="panel requests-panel" id="requests"><div class="panel-title"><div><p class="section-kicker">SAY HELLO</p><h3>Requests</h3></div><svg class="icon"><use href="#icon-mail"/></svg></div><div id="requests-list" class="item-list"></div></section>

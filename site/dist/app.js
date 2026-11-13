@@ -198,8 +198,9 @@ function row(title, subtitle, actions = [], avatarUrl = null) {
   const buttons = document.createElement('div');
   buttons.className = 'item-actions';
   for (const action of actions) {
-    const button = document.createElement('button');
-    button.type = 'button';
+    const button = document.createElement(action.href ? 'a' : 'button');
+    if (action.href) { button.href = action.href; button.className = 'join-action'; }
+    else button.type = 'button';
     button.textContent = action.label;
     button.addEventListener('click', action.run);
     buttons.append(button);
@@ -219,6 +220,16 @@ function row(title, subtitle, actions = [], avatarUrl = null) {
   }
   item.append(words, buttons);
   return item;
+}
+
+function liveJoinAction(ownerId) {
+  if (!Number.isSafeInteger(ownerId) || ownerId < 1) return null;
+  const href = `lcereborn://join/${ownerId}`;
+  return { label: t('Присоединиться'), href, run: () => {
+    $('join-open-launcher').href = href;
+    const dialog = $('join-dialog');
+    if (!dialog.open) dialog.showModal();
+  } };
 }
 
 // Original LCE icons downloaded from Minecraft Wiki and supplied by the user:
@@ -385,9 +396,14 @@ async function loadDashboard(refreshCosmetics = true) {
     const friendList = $('friends-list');
     const sortedFriends = [...friends.friends].sort((a, b) => Number(b.online) - Number(a.online) || a.username.localeCompare(b.username));
     friendList.replaceChildren(...sortedFriends.map(friend => {
-      const card = row(friend.username, `${friend.online ? '● ' : ''}${friendPresence(friend)}`, [
+      const actions = [
         { label: t('Удалить'), run: () => action('DELETE', `/friends/${friend.id}`, null, t('Друг удалён')) }
-      ], skinUrl(friend.id, 'skin', friend.cosmetics_updated_at || 0));
+      ];
+      const world = catalog.servers.find(server => server.owner_id === friend.id && (server.direct || server.relay));
+      const join = friend.online && world && friend.id !== me.id ? liveJoinAction(friend.id) : null;
+      if (join) actions.unshift(join);
+      const card = row(friend.username, `${friend.online ? '● ' : ''}${friendPresence(friend)}`, actions,
+        skinUrl(friend.id, 'skin', friend.cosmetics_updated_at || 0));
       card.classList.add('friend-card', friend.online ? 'is-online' : 'is-offline');
       showFriendActivity(card, friend);
       return card;
@@ -409,7 +425,8 @@ async function loadDashboard(refreshCosmetics = true) {
       const direct = server.direct ? `${server.direct.address}:${server.direct.port}` : null;
       const relay = server.relay ? `${server.relay.address}:${server.relay.port}` : null;
       return row(server.name, `${server.owner} · ${direct ? t('Прямой: {address}', { address: direct }) : ''}${direct && relay ? ' · ' : ''}${relay ? `Relay: ${relay}` : ''}`,
-        [{ label: t('Копировать адрес'), run: async () => {
+        [...(server.owner_id !== me.id && (server.direct || server.relay) && liveJoinAction(server.owner_id) ? [liveJoinAction(server.owner_id)] : []),
+        { label: t('Копировать адрес'), run: async () => {
           try { await navigator.clipboard.writeText(direct || relay || ''); setMessage(accountMessage, t('Адрес скопирован')); }
           catch { setMessage(accountMessage, t('Не удалось скопировать адрес'), true); }
         } }]);
@@ -434,6 +451,13 @@ $('auth-form').addEventListener('submit', async event => {
     setMessage(authMessage, '');
     location.assign('/account');
   } catch (error) { setMessage(authMessage, error.message, true); }
+});
+$('join-close').addEventListener('click', () => $('join-dialog').close());
+$('join-dialog').addEventListener('click', event => {
+  if (event.target === $('join-dialog')) {
+    const box = event.target.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.target.close();
+  }
 });
 $('logout').addEventListener('click', () => signOut());
 $('refresh-data').addEventListener('click', () => void loadDashboard());

@@ -6,9 +6,9 @@
   <meta name="description" content="LCEReborn Live — friends and shared LCEReborn worlds in one place.">
   <title>LCEReborn Live — play together</title>
   <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=14">
-  <script src="/i18n.js?v=7"></script>
-  <script src="/skinview3d.js?v=1" defer></script><script src="/app.js?v=17" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=15">
+  <script src="/i18n.js?v=8"></script>
+  <script src="/skinview3d.js?v=1" defer></script><script src="/app.js?v=18" defer></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -94,6 +94,15 @@
       </footer>
     </main>
   </div>
+  <dialog id="join-dialog" class="join-dialog" aria-labelledby="join-title">
+    <button id="join-close" class="join-close" type="button" aria-label="Close">×</button>
+    <p class="section-kicker">LET'S PLAY</p><h2 id="join-title">Continue in the launcher.</h2>
+    <p>Your browser may ask to open LCEReborn Live. Sign in there to join your friend's world.</p>
+    <div class="join-dialog-actions"><a id="join-open-launcher" class="button button-primary">Open launcher</a><a class="button button-outline" href="https://github.com/LCEReborn-Live/LCEReborn/releases/latest" target="_blank" rel="noopener noreferrer">Get the launcher</a></div>
+    <p class="join-help">Requires launcher 1.1.2 or later.</p>
+    <p class="join-help">Using a portable copy? Open Friends in the updated launcher and select Enable browser joins.</p>
+    <p class="join-help">Already playing? Return to the game's main menu to join.</p>
+  </dialog>
 </body>
 </html>
 

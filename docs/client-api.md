@@ -55,6 +55,18 @@ For mini-game matchmaking, add `"matchmaking":{"enabled":true,"mini_game_id":1,"
 
 ## Other endpoints
 
+### Website-to-launcher joins
+
+Compatible Windows launchers register `lcereborn://join/<owner-id>` (for example,
+`lcereborn://join/42`). Show Join only when the authenticated `GET /servers`
+response includes that owner with a direct or relay endpoint. A friend's presence
+alone does not grant join access. The launcher rechecks this directory with its
+own account, then uses the existing game bridge and join-ticket flow. Links must
+not contain bearer tokens, relay secrets, IP addresses or executable arguments.
+The player returns to the game's main menu before a pending join is consumed.
+
+### Endpoint reference
+
 | Method and path | Contract |
 | --- | --- |
 | `GET /health` | Public service status and `online_users`: unique accounts active in the last 90 seconds across website, launcher and game. Multiple sessions for an account count once; anonymous visitors are not counted. |

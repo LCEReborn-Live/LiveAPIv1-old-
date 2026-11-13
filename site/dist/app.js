@@ -1,4 +1,5 @@
 ﻿const $ = id => document.getElementById(id);
+const t = (source, values) => window.SiteI18n.t(source, values);
 const authView = $('auth-view');
 const accountView = $('account-view');
 const authMessage = $('auth-message');
@@ -22,6 +23,7 @@ let liveEventsReconnect = null;
 let dashboardRefreshTimer = null;
 let dashboardNeedsCosmetics = false;
 let skinViewer = null;
+let lastRelayRoom = null;
 if ('BroadcastChannel' in window) {
   const channel = new BroadcastChannel('lce-live-auth');
   channel.onmessage = event => {
@@ -36,7 +38,7 @@ function setMessage(element, message, error = false) {
 }
 
 function apiUrl(path) {
-  if (!apiBase) throw new Error('Укажите адрес API');
+  if (!apiBase) throw new Error(t('Укажите адрес API'));
   return new URL(`/v1${path}`, apiBase).href;
 }
 
@@ -47,10 +49,10 @@ async function request(method, path, body) {
     body: body ? JSON.stringify(body) : undefined
   });
   let data;
-  try { data = await response.json(); } catch { throw new Error(`API вернул ответ ${response.status}`); }
+  try { data = await response.json(); } catch { throw new Error(t('API вернул ответ {status}', { status: response.status })); }
   if (!response.ok) {
     if (response.status === 401 && path !== '/sessions') signOut(false);
-    throw new Error(data.error || `Ошибка ${response.status}`);
+    throw new Error(data.error || t('Ошибка {status}', { status: response.status }));
   }
   return data;
 }
@@ -73,7 +75,7 @@ function setAuthMode(mode) {
   $('tab-login').setAttribute('aria-selected', mode === 'login');
   $('tab-register').setAttribute('aria-selected', mode === 'register');
   $('password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
-  $('auth-submit').firstChild.textContent = mode === 'login' ? 'Войти ' : 'Создать аккаунт ';
+  $('auth-submit').firstChild.textContent = t(mode === 'login' ? 'Войти' : 'Создать аккаунт') + ' ';
   setMessage(authMessage, '');
 }
 
@@ -190,12 +192,12 @@ function row(title, subtitle, actions = [], avatarUrl = null) {
 }
 
 function friendPresence(friend) {
-  if (!friend.online) return 'Не в сети';
+  if (!friend.online) return t('Не в сети');
   const activities = { battle: 'Battle', tumble: 'Tumble', glide: 'Glide', build: 'Build' };
-  if (friend.presence === 'minigame' && activities[friend.activity]) return `В сети | В игре: ${activities[friend.activity]}`;
-  if (friend.presence === 'game') return 'В сети | В игре';
-  if (friend.presence === 'website') return 'В сети | На сайте';
-  return 'В сети | В лаунчере';
+  if (friend.presence === 'minigame' && activities[friend.activity]) return t('В сети | В игре: {activity}', { activity: activities[friend.activity] });
+  if (friend.presence === 'game') return t('В сети | В игре');
+  if (friend.presence === 'website') return t('В сети | На сайте');
+  return t('В сети | В лаунчере');
 }
 
 function skinUrl(userId, kind, version = 0) {
@@ -229,7 +231,7 @@ async function showCosmetics(user, cosmetics) {
   const emptyPreview = $('skin-preview-empty');
   const previewWrap = $('skin-preview').parentElement;
   if (!window.skinview3d) {
-    setMessage($('cosmetics-message'), 'Не удалось загрузить 3D предпросмотр', true);
+    setMessage($('cosmetics-message'), t('Не удалось загрузить 3D предпросмотр'), true);
     return;
   }
   try {
@@ -249,7 +251,7 @@ async function showCosmetics(user, cosmetics) {
     }
     await skinViewer.loadCape(cosmetics.cape ? skinUrl(user.id, 'cape', cosmetics.updated_at) : null);
   } catch {
-    setMessage($('cosmetics-message'), '3D предпросмотр недоступен в этом браузере', true);
+    setMessage($('cosmetics-message'), t('3D предпросмотр недоступен в этом браузере'), true);
   }
 }
 
@@ -258,7 +260,7 @@ async function uploadCosmetic(kind, file) {
   const maxBytes = 512 * 1024;
   const expected = kind === 'skin' ? [64, 64] : [64, 32];
   if (!file || file.type !== 'image/png' || file.size > maxBytes) {
-    setMessage(message, 'Нужен PNG-файл размером до 512 КБ', true);
+    setMessage(message, t('Нужен PNG-файл размером до 512 КБ'), true);
     return;
   }
   const image = new Image();
@@ -270,19 +272,19 @@ async function uploadCosmetic(kind, file) {
       image.src = localUrl;
     });
     if (image.naturalWidth !== expected[0] || image.naturalHeight !== expected[1]) {
-      throw new Error(kind === 'skin' ? 'Размер скина должен быть 64×64 пикселя' : 'Размер плаща должен быть 64×32 пикселя');
+      throw new Error(kind === 'skin' ? t('Размер скина должен быть 64×64 пикселя') : t('Размер плаща должен быть 64×32 пикселя'));
     }
-    setMessage(message, 'Сохраняю…');
+    setMessage(message, t('Сохраняю…'));
     const response = await fetch(apiUrl(`/me/cosmetics/${kind}`), {
       method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'image/png' }, body: file
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || `Ошибка ${response.status}`);
+    if (!response.ok) throw new Error(result.error || t('Ошибка {status}', { status: response.status }));
     const [me, cosmetics] = await Promise.all([request('GET', '/me'), request('GET', '/me/cosmetics')]);
     await showCosmetics(me, cosmetics);
-    setMessage(message, kind === 'skin' ? 'Скин сохранён' : 'Плащ сохранён');
+    setMessage(message, kind === 'skin' ? t('Скин сохранён') : t('Плащ сохранён'));
   } catch (error) {
-    setMessage(message, error.message || 'Не удалось загрузить PNG', true);
+    setMessage(message, error.message || t('Не удалось загрузить PNG'), true);
   } finally {
     URL.revokeObjectURL(localUrl);
   }
@@ -315,31 +317,31 @@ async function loadDashboard(refreshCosmetics = true) {
     $('server-count').textContent = catalog.servers.length;
     const friendList = $('friends-list');
     friendList.replaceChildren(...friends.friends.map(friend => row(friend.username, `${friend.online ? '● ' : ''}${friendPresence(friend)}`, [
-      { label: 'Удалить', run: () => action('DELETE', `/friends/${friend.id}`, null, 'Друг удалён') }
+      { label: t('Удалить'), run: () => action('DELETE', `/friends/${friend.id}`, null, t('Друг удалён')) }
     ], skinUrl(friend.id, 'skin', friend.cosmetics_updated_at || 0))));
-    if (!friends.friends.length) empty(friendList, 'Пока нет друзей. Добавь первого по имени.');
+    if (!friends.friends.length) empty(friendList, t('Пока нет друзей. Добавь первого по имени.'));
     const requestList = $('requests-list');
     requestList.replaceChildren(
-      ...incoming.incoming.map(person => row(person.username, 'Хочет добавить тебя', [
-        { label: 'Принять', run: () => action('POST', `/friends/requests/${person.id}/accept`, null, 'Заявка принята') },
-        { label: 'Отклонить', run: () => action('DELETE', `/friends/requests/${person.id}`, null, 'Заявка отклонена') }
+      ...incoming.incoming.map(person => row(person.username, t('Хочет добавить тебя'), [
+        { label: t('Принять'), run: () => action('POST', `/friends/requests/${person.id}/accept`, null, t('Заявка принята')) },
+        { label: t('Отклонить'), run: () => action('DELETE', `/friends/requests/${person.id}`, null, t('Заявка отклонена')) }
       ])),
-      ...sent.sent.map(person => row(person.username, 'Заявка отправлена', [
-        { label: 'Отменить', run: () => action('DELETE', `/friends/requests/sent/${person.id}`, null, 'Заявка отменена') }
+      ...sent.sent.map(person => row(person.username, t('Заявка отправлена'), [
+        { label: t('Отменить'), run: () => action('DELETE', `/friends/requests/sent/${person.id}`, null, t('Заявка отменена')) }
       ]))
     );
-    if (!incoming.incoming.length && !sent.sent.length) empty(requestList, 'Новых заявок нет.');
+    if (!incoming.incoming.length && !sent.sent.length) empty(requestList, t('Новых заявок нет.'));
     const serverList = $('servers-list');
     serverList.replaceChildren(...catalog.servers.map(server => {
       const direct = server.direct ? `${server.direct.address}:${server.direct.port}` : null;
       const relay = server.relay ? `${server.relay.address}:${server.relay.port}` : null;
-      return row(server.name, `${server.owner} · ${direct ? `Прямой: ${direct}` : ''}${direct && relay ? ' · ' : ''}${relay ? `Relay: ${relay}` : ''}`,
-        [{ label: 'Копировать адрес', run: async () => {
-          try { await navigator.clipboard.writeText(direct || relay || ''); setMessage(accountMessage, 'Адрес скопирован'); }
-          catch { setMessage(accountMessage, 'Не удалось скопировать адрес', true); }
+      return row(server.name, `${server.owner} · ${direct ? t('Прямой: {address}', { address: direct }) : ''}${direct && relay ? ' · ' : ''}${relay ? `Relay: ${relay}` : ''}`,
+        [{ label: t('Копировать адрес'), run: async () => {
+          try { await navigator.clipboard.writeText(direct || relay || ''); setMessage(accountMessage, t('Адрес скопирован')); }
+          catch { setMessage(accountMessage, t('Не удалось скопировать адрес'), true); }
         } }]);
     }));
-    if (!catalog.servers.length) empty(serverList, 'Серверов пока нет.');
+    if (!catalog.servers.length) empty(serverList, t('Серверов пока нет.'));
   } catch (error) { setMessage(accountMessage, error.message, true); }
 }
 
@@ -349,7 +351,7 @@ $('auth-form').addEventListener('submit', async event => {
   event.preventDefault();
   const username = $('username').value.trim();
   const password = $('password').value;
-  setMessage(authMessage, 'Подключаемся…');
+  setMessage(authMessage, t('Подключаемся…'));
   try {
     if (authMode === 'register') await request('POST', '/accounts', { username, password });
     const session = await request('POST', '/sessions', { username, password });
@@ -377,7 +379,7 @@ async function removeCosmetic(kind) {
     await request('DELETE', `/me/cosmetics/${kind}`);
     const [me, cosmetics] = await Promise.all([request('GET', '/me'), request('GET', '/me/cosmetics')]);
     await showCosmetics(me, cosmetics);
-    setMessage($('cosmetics-message'), kind === 'skin' ? 'Скин удалён' : 'Плащ удалён');
+    setMessage($('cosmetics-message'), kind === 'skin' ? t('Скин удалён') : t('Плащ удалён'));
   } catch (error) { setMessage($('cosmetics-message'), error.message, true); }
 }
 $('skin-remove').addEventListener('click', () => void removeCosmetic('skin'));
@@ -386,24 +388,42 @@ $('friend-form').addEventListener('submit', event => {
   event.preventDefault();
   const username = $('friend-name').value.trim();
   $('friend-name').value = '';
-  void action('POST', '/friends/requests', { username }, 'Заявка отправлена');
+  void action('POST', '/friends/requests', { username }, t('Заявка отправлена'));
 });
 $('server-form').addEventListener('submit', event => {
   event.preventDefault();
   void action('PUT', '/servers/mine', {
     name: $('server-name').value.trim(), address: $('server-address').value.trim(), port: Number($('server-port').value)
-  }, 'Сервер опубликован');
+  }, t('Сервер опубликован'));
 });
 $('relay-form').addEventListener('submit', async event => {
   event.preventDefault();
   try {
     const room = await request('POST', '/relay/rooms', { name: $('relay-name').value.trim() });
-    const tlsSetup = room.tls ? '$env:LIVE_RELAY_TLS = "1"\n' : '';
-    $('relay-result').textContent = `Комната: ${room.id}\nАдрес игроков: ${room.address}:${room.port}\nКоманды на машине хоста (PowerShell):\n${tlsSetup}node src/relay-agent.js ${room.id} ${room.secret} ${room.address} ${room.control_port} 25570\n\nСохраните секрет сейчас: повторно API его не покажет.`;
+    lastRelayRoom = room;
+    renderRelayResult();
     $('relay-result').hidden = false;
-    setMessage(accountMessage, 'Relay комната создана');
+    setMessage(accountMessage, t('Relay комната создана'));
     await loadDashboard();
   } catch (error) { setMessage(accountMessage, error.message, true); }
+});
+
+function renderRelayResult() {
+  if (!lastRelayRoom) return;
+  const room = lastRelayRoom;
+  const tlsSetup = room.tls ? '$env:LIVE_RELAY_TLS = "1"\n' : '';
+  const command = `${tlsSetup}node src/relay-agent.js ${room.id} ${room.secret} ${room.address} ${room.control_port} 25570`;
+  $('relay-result').textContent = t('Комната: {id}\nАдрес игроков: {address}\nКоманды на машине хоста (PowerShell):\n{command}\n\nСохраните секрет сейчас: повторно API его не покажет.', {
+    id: room.id, address: `${room.address}:${room.port}`, command
+  });
+}
+
+window.addEventListener('lce-language-change', () => {
+  setAuthMode(authMode);
+  setMessage(accountMessage, '');
+  setMessage($('cosmetics-message'), '');
+  renderRelayResult();
+  if (token) void loadDashboard(false);
 });
 
 void checkConnection();

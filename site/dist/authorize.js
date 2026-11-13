@@ -1,25 +1,46 @@
+const t = (source, values) => window.SiteI18n.t(source, values);
 const code = location.hash.slice(1).toUpperCase();
 const message = document.getElementById('message');
 const identity = document.getElementById('identity');
 const login = document.getElementById('login');
 const actions = document.getElementById('actions');
 let register = false;
-let token = sessionStorage.getItem('lce-live-token') || '';
+let token = localStorage.getItem('lce-live-token') || sessionStorage.getItem('lce-live-token') || '';
+let identityText = 'Проверяем аккаунт…';
+let identityValues = {};
 document.getElementById('code').textContent = code || '—';
+
+function renderAuthorization() {
+  identity.textContent = t(identityText, identityValues);
+  document.getElementById('login-submit').textContent = t(register ? 'Создать аккаунт' : 'Войти');
+  document.getElementById('auth-switch').textContent = t(register ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Создайте!');
+  document.getElementById('password').autocomplete = register ? 'new-password' : 'current-password';
+}
+
+function setIdentity(source, values = {}) {
+  identityText = source;
+  identityValues = values;
+  renderAuthorization();
+}
 
 async function api(method, path, body) {
   const response = await fetch(`/v1${path}`, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Ошибка запроса');
+  if (!response.ok) throw new Error(data.error || t('Ошибка запроса'));
   return data;
 }
 async function showAccount() {
-  if (!/^[A-F0-9]{12}$/.test(code)) { identity.textContent = 'Ссылка недействительна.'; return; }
+  if (!/^[A-F0-9]{12}$/.test(code)) { setIdentity('Ссылка недействительна.'); return; }
   if (token) {
-    try { const user = await api('GET', '/me'); identity.textContent = `Аккаунт: ${user.username}`; login.hidden = true; actions.hidden = false; return; }
-    catch { token = ''; }
+    try {
+      const user = await api('GET', '/me');
+      setIdentity('Аккаунт: {username}', { username: user.username });
+      login.hidden = true;
+      actions.hidden = false;
+      return;
+    } catch { token = ''; }
   }
-  identity.textContent = 'Войди в свой аккаунт LCE Live.';
+  setIdentity('Войди в свой аккаунт LCE Live.');
   login.hidden = false;
 }
 login.addEventListener('submit', async event => {
@@ -28,7 +49,7 @@ login.addEventListener('submit', async event => {
     if (register) await api('POST', '/accounts', { username: document.getElementById('username').value.trim(), password: document.getElementById('password').value });
     const result = await api('POST', '/sessions', { username: document.getElementById('username').value.trim(), password: document.getElementById('password').value });
     token = result.token;
-    sessionStorage.setItem('lce-live-token', token);
+    localStorage.setItem('lce-live-token', token);
     document.getElementById('password').value = '';
     message.textContent = '';
     await showAccount();
@@ -36,18 +57,17 @@ login.addEventListener('submit', async event => {
 });
 document.getElementById('auth-switch').addEventListener('click', () => {
   register = !register;
-  document.getElementById('login-submit').textContent = register ? 'Создать аккаунт' : 'Войти';
-  document.getElementById('auth-switch').textContent = register ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Создайте!';
-  document.getElementById('password').autocomplete = register ? 'new-password' : 'current-password';
+  renderAuthorization();
   message.textContent = '';
 });
 for (const [id, allow] of [['allow', true], ['deny', false]]) document.getElementById(id).addEventListener('click', async () => {
   try {
     await api('POST', '/device/authorize', { user_code: code, allow });
     actions.hidden = true;
-    identity.textContent = allow ? 'Доступ разрешён. Вернись в лаунчер.' : 'Доступ отклонён.';
+    setIdentity(allow ? 'Доступ разрешён. Вернись в лаунчер.' : 'Доступ отклонён.');
   } catch (error) { message.textContent = error.message; }
 });
+window.addEventListener('lce-language-change', renderAuthorization);
 if (!token && 'BroadcastChannel' in window) {
   const channel = new BroadcastChannel('lce-live-auth');
   const nonce = crypto.randomUUID();

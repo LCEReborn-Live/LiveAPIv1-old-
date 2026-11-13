@@ -1,0 +1,126 @@
+(() => {
+  const translations = {
+    'LCEReborn Live — друзья и совместные миры LCEReborn в одном месте.': 'LCEReborn Live — friends and shared LCEReborn worlds in one place.',
+    'LCEReborn Live — играй вместе': 'LCEReborn Live — play together',
+    'LCEReborn Live — на главную': 'LCEReborn Live — home',
+    'ДЛЯ LCEReborn': 'FOR LCEReborn', 'Главная навигация': 'Main navigation',
+    'Возможности': 'Features', 'Подключение': 'Getting started', 'Мой аккаунт': 'My account',
+    'Твой мир.': 'Your world.', 'Твои люди.': 'Your people.',
+    'Собирай друзей и находи открытые миры LCEReborn. Когда прямое соединение недоступно, поможет relay.': 'Bring your friends and discover open LCEReborn worlds. When a direct connection is unavailable, relay helps you connect.',
+    'Войти в Live': 'Sign in to Live', 'Как подключиться': 'How to connect',
+    'Независимый сетевой проект для PC версии LCEReborn.': 'An independent online service for LCEReborn on PC.',
+    'Пример списка игровых миров': 'Example world list', 'ДРУЗЬЯ': 'FRIENDS', 'Сейчас в игре': 'Playing now',
+    '2 онлайн': '2 online', 'Открыт мир': 'World open', 'В сети': 'Online', 'онлайн': 'online',
+    'МИР ДРУГА': "FRIEND'S WORLD", 'Новый мир': 'New world', 'Доступен для подключения': 'Ready to join',
+    'Подключиться': 'Join', 'Друзья · Миры · Игры': 'Friends · Worlds · Games',
+    'ВСЁ НУЖНОЕ ДЛЯ СОВМЕСТНОЙ ИГРЫ': 'EVERYTHING YOU NEED TO PLAY TOGETHER',
+    'Один аккаунт для списка друзей, приглашений и миров, которые сейчас открыты.': 'One account for your friends, invitations, and worlds that are open now.',
+    'Посмотреть кабинет': 'View your account', 'БЕЗ ЛИШНИХ ШАГОВ': 'JUST A FEW STEPS',
+    'Открыл мир —': 'Open a world.', 'друзья увидели.': 'Your friends will see it.',
+    'Когда игрок открывает мир, он становится доступен его друзьям в Live. Для подключения используется прямой адрес, а relay служит запасным маршрутом.': 'When a player opens a world, their friends can find it in Live. Players connect directly, with relay as a fallback.',
+    'Добавь друзей': 'Add your friends', 'Найди игрока по нику и отправь заявку.': 'Find a player by username and send a friend request.',
+    'Открой сетевую игру': 'Open an online game', 'Друзья увидят доступный мир в своём списке.': 'Your friends will see the world in their list.',
+    'Подключайся': 'Join in', 'Сначала напрямую. Relay — если сеть не пропускает соединение.': 'Connect directly first. Relay helps when the network blocks a direct connection.',
+    'СОЕДИНЕНИЕ': 'CONNECTION', 'Игра остаётся': 'Your game stays', 'твоей.': 'yours.',
+    'Live помогает игрокам найти друг друга и договориться о маршруте соединения. Игровой мир запускается в LCEReborn.': 'Live helps players find each other and establish a connection. Your world runs in LCEReborn.',
+    'Открыть аккаунт': 'Open your account', 'Прямое соединение': 'Direct connection',
+    'Короткий путь между игроками, когда его позволяет сеть.': 'A direct route between players when the network allows it.',
+    'Резервный маршрут, если напрямую подключиться не получилось.': 'A fallback route when a direct connection cannot be established.',
+    'АККАУНТ': 'ACCOUNT', 'Друзья и миры': 'Friends and worlds', 'в одном месте.': 'in one place.',
+    'Войди в аккаунт, чтобы увидеть друзей и найти игру.': 'Sign in to see your friends and find a game.',
+    'С возвращением.': 'Welcome back.', 'Войди, чтобы увидеть своих друзей и игровые миры.': 'Sign in to see your friends and their worlds.',
+    'Действие с аккаунтом': 'Account action', 'Вход': 'Sign in', 'Регистрация': 'Create account',
+    'Имя пользователя': 'Username', 'Твой ник': 'Your username', 'Пароль': 'Password',
+    'Не меньше 10 символов': 'At least 10 characters', 'Войти': 'Sign in', 'Создать аккаунт': 'Create account',
+    'Аватар игрока': 'Player avatar', 'МОЙ ПРОФИЛЬ': 'MY PROFILE', 'Игрок': 'Player',
+    'Друзья и серверы всегда под рукой.': 'Your friends and servers, always close by.',
+    'Обновить': 'Refresh', 'Выйти': 'Sign out', 'ПЕРСОНАЛИЗАЦИЯ': 'CUSTOMIZATION', 'Скин и плащ': 'Skin and cape',
+    'Загрузи PNG — покрути персонажа и посмотри, как выглядит плащ.': 'Upload a PNG, rotate your character, and preview your cape.',
+    'Выбрать скин': 'Choose skin', 'Выбрать плащ': 'Choose cape', 'Сбросить скин': 'Reset skin', 'Убрать плащ': 'Remove cape',
+    'Скин: PNG 64×64. Плащ: PNG 64×32. До 512 КБ каждый.': 'Skin: 64×64 PNG. Cape: 64×32 PNG. Up to 512 KB each.',
+    '3D предпросмотр скина': '3D skin preview', 'Загрузи скин для предпросмотра': 'Upload a skin to preview it',
+    'Друзья': 'Friends', 'Имя друга': "Friend's username", 'Добавить': 'Add', 'Заявки': 'Requests',
+    'Игровые серверы': 'Game servers', 'Опубликовать прямой адрес': 'Publish a direct address',
+    'Название мира': 'World name', 'Адрес хоста': 'Host address', 'Порт': 'Port', 'Опубликовать': 'Publish',
+    'ЗАПАСНОЙ ПУТЬ': 'FALLBACK CONNECTION', 'Relay комната': 'Relay room',
+    'Создай комнату для хостового агента. Секрет показывается только при создании.': 'Create a room for the host agent. The secret is shown only when the room is created.',
+    'Название relay мира': 'Relay world name', 'Создать комнату': 'Create room',
+    'Независимая сетевая служба для LCEReborn. Не связана с Nintendo, Mojang или Microsoft.': 'An independent online service for LCEReborn. Not affiliated with Nintendo, Mojang, or Microsoft.',
+    'Наверх ↑': 'Back to top ↑', 'Укажите адрес API': 'Enter the API address',
+    'API вернул ответ {status}': 'API returned status {status}', 'Ошибка {status}': 'Error {status}',
+    'Не в сети': 'Offline', 'В сети | В игре: {activity}': 'Online | In game: {activity}',
+    'В сети | В игре': 'Online | In game', 'В сети | На сайте': 'Online | On the website',
+    'В сети | В лаунчере': 'Online | In launcher',
+    'Не удалось загрузить 3D предпросмотр': 'Could not load the 3D preview',
+    '3D предпросмотр недоступен в этом браузере': 'The 3D preview is unavailable in this browser',
+    'Нужен PNG-файл размером до 512 КБ': 'Choose a PNG file up to 512 KB',
+    'Размер скина должен быть 64×64 пикселя': 'The skin must be 64×64 pixels',
+    'Размер плаща должен быть 64×32 пикселя': 'The cape must be 64×32 pixels', 'Сохраняю…': 'Saving…',
+    'Скин сохранён': 'Skin saved', 'Плащ сохранён': 'Cape saved', 'Не удалось загрузить PNG': 'Could not upload the PNG',
+    'Удалить': 'Remove', 'Друг удалён': 'Friend removed', 'Пока нет друзей. Добавь первого по имени.': 'No friends yet. Add your first friend by username.',
+    'Хочет добавить тебя': 'Wants to be your friend', 'Принять': 'Accept', 'Заявка принята': 'Request accepted',
+    'Отклонить': 'Decline', 'Заявка отклонена': 'Request declined', 'Заявка отправлена': 'Request sent',
+    'Отменить': 'Cancel', 'Заявка отменена': 'Request cancelled', 'Новых заявок нет.': 'No pending requests.',
+    'Прямой: {address}': 'Direct: {address}', 'Копировать адрес': 'Copy address', 'Адрес скопирован': 'Address copied',
+    'Не удалось скопировать адрес': 'Could not copy the address', 'Серверов пока нет.': 'No servers available.',
+    'Подключаемся…': 'Connecting…', 'Скин удалён': 'Skin removed', 'Плащ удалён': 'Cape removed',
+    'Сервер опубликован': 'Server published', 'Relay комната создана': 'Relay room created',
+    'Комната: {id}\nАдрес игроков: {address}\nКоманды на машине хоста (PowerShell):\n{command}\n\nСохраните секрет сейчас: повторно API его не покажет.': 'Room: {id}\nPlayer address: {address}\nRun on the host machine (PowerShell):\n{command}\n\nSave the secret now: the API will not show it again.',
+    'Вход в лаунчер — LCE Live': 'Launcher sign-in — LCE Live', 'ВХОД В ЛАУНЧЕР': 'LAUNCHER SIGN-IN',
+    'Разрешить доступ?': 'Allow access?', 'Сравни код с кодом в лаунчере. Разрешай вход только если сам его открыл.': 'Compare this code with the one in your launcher. Only allow access if you started this sign-in.',
+    'Код подтверждения:': 'Confirmation code:', 'Проверяем аккаунт…': 'Checking your account…',
+    'Нет аккаунта? Создайте!': 'No account? Create one!', 'Уже есть аккаунт? Войти': 'Already have an account? Sign in',
+    'Разрешить': 'Allow', 'Отказать': 'Deny', 'Ошибка запроса': 'Request failed', 'Ссылка недействительна.': 'This link is invalid.',
+    'Аккаунт: {username}': 'Account: {username}', 'Войди в свой аккаунт LCE Live.': 'Sign in to your LCE Live account.',
+    'Доступ разрешён. Вернись в лаунчер.': 'Access allowed. Return to the launcher.', 'Доступ отклонён.': 'Access denied.'
+  };
+  const storageKey = 'lce-live-language';
+  const reverse = new Map(Object.entries(translations).map(([ru, en]) => [en, ru]));
+  let language = 'en';
+  try { if (localStorage.getItem(storageKey) === 'ru') language = 'ru'; } catch {}
+  const bindings = [];
+  function t(source, values = {}) {
+    const key = reverse.get(source) || source;
+    const template = language === 'ru' ? key : (translations[key] || source);
+    return template.replace(/\{(\w+)\}/g, (match, key) => Object.hasOwn(values, key) ? String(values[key]) : match);
+  }
+  function bind(value, write) {
+    const key = value.trim();
+    if (!Object.hasOwn(translations, key) && !reverse.has(key)) return;
+    const prefix = value.slice(0, value.indexOf(key));
+    const suffix = value.slice(value.indexOf(key) + key.length);
+    bindings.push(() => write(prefix + t(key) + suffix));
+  }
+  function render() {
+    document.documentElement.lang = language;
+    for (const update of bindings) update();
+    for (const button of document.querySelectorAll('[data-language]'))
+      button.setAttribute('aria-pressed', String(button.dataset.language === language));
+  }
+  function setLanguage(next) {
+    if (!['en', 'ru'].includes(next)) return;
+    language = next;
+    try { localStorage.setItem(storageKey, language); } catch {}
+    render();
+    window.dispatchEvent(new Event('lce-language-change'));
+  }
+  window.SiteI18n = { t, setLanguage, get language() { return language; } };
+  document.documentElement.lang = language;
+  document.addEventListener('DOMContentLoaded', () => {
+    const walker = document.createTreeWalker(document, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (['SCRIPT', 'STYLE'].includes(node.parentElement?.tagName)) continue;
+      const target = node;
+      bind(target.nodeValue, value => { target.nodeValue = value; });
+    }
+    for (const element of document.querySelectorAll('[placeholder], [aria-label], [alt], meta[name="description"]')) {
+      for (const attribute of ['placeholder', 'aria-label', 'alt', ...(element.tagName === 'META' ? ['content'] : [])]) {
+        if (element.hasAttribute(attribute)) bind(element.getAttribute(attribute), value => element.setAttribute(attribute, value));
+      }
+    }
+    for (const button of document.querySelectorAll('[data-language]'))
+      button.addEventListener('click', () => setLanguage(button.dataset.language));
+    render();
+  });
+})();

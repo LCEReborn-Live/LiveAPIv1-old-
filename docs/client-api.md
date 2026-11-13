@@ -2,21 +2,21 @@
 
 This guide describes the current HTTP and TCP contract for an independent LCEReborn client, including Android and Linux ports. The API coordinates accounts, friends, presence, world discovery and relay access. Game packets still use the LCEReborn game protocol; an API client alone cannot play in a world.
 
-Base URL: `https://api.kerneldev.qzz.io/v1`. Use HTTPS, JSON request bodies (`Content-Type: application/json`), and `Authorization: Bearer <token>` on protected endpoints. Responses are JSON except PNG downloads and the event stream. Error responses have the form `{"error":"message"}`; inspect both the HTTP status and this field. The `/v1` prefix is recommended; unprefixed paths currently work for compatibility. A browser app on another origin needs that origin added to the server's `LIVE_WEB_ORIGINS`; native apps do not use CORS.
+Base URL: `https://api.lcereborn.xyz/v1`. The legacy `https://api.kerneldev.qzz.io/v1` remains supported and serves the same accounts and tokens directly, without redirects. The website is available at `https://lcereborn.xyz` and `https://live.lcereborn.xyz`. Browser sign-in storage is separate for each origin, so users sign in once on a new domain. Use HTTPS, JSON request bodies (`Content-Type: application/json`), and `Authorization: Bearer <token>` on protected endpoints. Responses are JSON except PNG downloads and the event stream. Error responses have the form `{"error":"message"}`; inspect both the HTTP status and this field. The `/v1` prefix is recommended; unprefixed paths currently work for compatibility. A browser app on another origin needs that origin added to the server's `LIVE_WEB_ORIGINS`; native apps do not use CORS.
 
 ## Sign in from a native client
 
 Use the browser authorization flow so the client never handles the account password:
 
 1. `POST /device/start` with `{}`. The `201` response contains `device_code`, `user_code`, `expires_in` (300 seconds) and `interval` (3 seconds).
-2. Open `https://api.kerneldev.qzz.io/authorize` in the system browser and show the `user_code` in the app. The player signs in or creates an account there, compares the code, and approves. The site calls `POST /device/authorize` with `{"user_code":"...","allow":true}` using its own account token.
+2. Open `https://lcereborn.xyz/authorize` in the system browser and show the `user_code` in the app. The player signs in or creates an account there, compares the code, and approves. The site calls `POST /device/authorize` with `{"user_code":"...","allow":true}` using its own account token. The legacy authorization URL remains available for existing launchers.
 3. Poll `POST /device/token` with `{"device_code":"..."}` no faster than the returned interval. `202 {"status":"pending"}` means keep waiting. `201` returns `token` and `user`. `403` means denied; `410` means expired. Start a new flow after expiry.
 4. Store the session token in the platform's protected storage. Reuse it on the next launch. `GET /me` validates it. `DELETE /sessions/current` revokes this device; `DELETE /sessions` revokes all devices. An authenticated request extends the session expiry. A `401` means the client must sign in again.
 
 Direct account endpoints also exist: `POST /accounts` and `POST /sessions` accept `{"username":"Alice","password":"at least 10 bytes"}`. `POST /sessions` returns a token and `expires_at`; use browser authorization for public native clients. Usernames are 3–20 ASCII letters, numbers or underscores.
 
 ```bash
-curl -sS -X POST https://api.kerneldev.qzz.io/v1/device/start \
+curl -sS -X POST https://api.lcereborn.xyz/v1/device/start \
   -H 'Content-Type: application/json' -d '{}'
 ```
 

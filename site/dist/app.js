@@ -5,7 +5,7 @@ const accountView = $('account-view');
 const authMessage = $('auth-message');
 const accountMessage = $('account-message');
 const localHost = ['localhost', '127.0.0.1'].includes(location.hostname);
-const sameOriginApi = localHost || location.hostname === 'api.kerneldev.qzz.io';
+const sameOriginApi = localHost || ['api.kerneldev.qzz.io', 'lcereborn.xyz', 'live.lcereborn.xyz', 'api.lcereborn.xyz'].includes(location.hostname);
 const apiBase = sameOriginApi ? location.origin : 'https://api.kerneldev.qzz.io';
 const tokenKey = 'lce-live-token';
 let token = localStorage.getItem(tokenKey) || sessionStorage.getItem(tokenKey) || '';

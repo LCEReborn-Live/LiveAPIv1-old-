@@ -4,7 +4,7 @@
 
 **The account, friends, presence, worlds, and relay service for LCEReborn Live.**
 
-[Live website](https://api.kerneldev.qzz.io) · [Game client](https://github.com/LCEReborn-Live/LCEReborn)
+[Live website](https://lcereborn.xyz) · [Game client](https://github.com/LCEReborn-Live/LCEReborn)
 
 </div>
 

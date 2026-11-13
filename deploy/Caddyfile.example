@@ -1,4 +1,6 @@
-# Replace api.example.com after its DNS A record points to this server.
-api.example.com {
-    reverse_proxy 127.0.0.1:8080
+# All names must resolve to the API server. Keep the legacy name for installed clients.
+lcereborn.xyz, live.lcereborn.xyz, api.lcereborn.xyz, api.kerneldev.qzz.io {
+    reverse_proxy 127.0.0.1:8080 {
+        header_up X-Forwarded-For {remote_host}
+    }
 }

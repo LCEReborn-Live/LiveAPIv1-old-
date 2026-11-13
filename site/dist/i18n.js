@@ -1,6 +1,7 @@
 (() => {
   const translations = {
     'Место для совместной игры': 'A place to play together', 'Главная': 'Home', 'Миры': 'Worlds', 'Мой персонаж': 'My character',
+    'Вернуться в кабинет': 'Back to dashboard',
     'Всё для следующей игры.': 'Made for your next session.', 'Открытый код': 'Open source',
     'ТВОЙ LIVE': 'YOUR LIVE SPACE', 'Рады тебя видеть.': 'Good to see you.',
     'ЛЕГЕНДА ПРОДОЛЖАЕТСЯ': 'THE LEGACY LIVES ON', 'Продолжи там, где остались лучшие воспоминания.': 'Pick up where the good times left off.',

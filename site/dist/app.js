@@ -85,6 +85,14 @@ function setAuthMode(mode) {
   setMessage(authMessage, '');
 }
 
+function updateAccountNavigation() {
+  const link = document.querySelector('.header-account');
+  link.href = token ? '/account' : '#dashboard';
+  link.lastElementChild.textContent = t(token ? 'Вернуться в кабинет' : 'Мой аккаунт');
+  $('dashboard').hidden = !isAccountPage && Boolean(token);
+  document.querySelector('.social-tile').href = token ? '/account#friends' : '#dashboard';
+}
+
 function signOut(clearRemote = true) {
   const old = token;
   token = '';
@@ -100,6 +108,7 @@ function signOut(clearRemote = true) {
   dashboardNeedsCosmetics = false;
   accountView.hidden = true;
   authView.hidden = false;
+  updateAccountNavigation();
   if (clearRemote && old) {
     fetch(apiUrl('/sessions/current'), { method: 'DELETE', keepalive: true, headers: { authorization: `Bearer ${old}` } }).catch(() => {});
   }
@@ -312,12 +321,16 @@ async function action(method, path, body, success) {
 async function loadDashboard(refreshCosmetics = true) {
   if (!token) return;
   try {
+    if (!isAccountPage) {
+      await request('GET', '/me');
+      updateAccountNavigation();
+      return;
+    }
     const [me, friends, incoming, sent, catalog, cosmetics] = await Promise.all([
       request('GET', '/me'), request('GET', '/friends'), request('GET', '/friends/requests'),
       request('GET', '/friends/requests/sent'), request('GET', '/servers'),
       refreshCosmetics ? request('GET', '/me/cosmetics') : Promise.resolve(null)
     ]);
-    if (!isAccountPage) { location.assign('/account'); return; }
     $('account-name').textContent = me.username;
     $('profile-initial').textContent = me.username.slice(0, 1).toUpperCase();
     if (refreshCosmetics) await showCosmetics(me, cosmetics);
@@ -384,7 +397,7 @@ $('auth-form').addEventListener('submit', async event => {
     localStorage.setItem('lce-live-token', token);
     $('password').value = '';
     setMessage(authMessage, '');
-    await loadDashboard();
+    location.assign('/account');
   } catch (error) { setMessage(authMessage, error.message, true); }
 });
 $('logout').addEventListener('click', () => signOut());
@@ -444,6 +457,7 @@ function renderRelayResult() {
 }
 
 window.addEventListener('lce-language-change', () => {
+  updateAccountNavigation();
   setAuthMode(authMode);
   setMessage(accountMessage, '');
   setMessage($('cosmetics-message'), '');
@@ -464,6 +478,7 @@ function markNavigation() {
 }
 window.addEventListener('hashchange', markNavigation);
 markNavigation();
+updateAccountNavigation();
 void checkConnection();
 setInterval(() => void checkConnection(), 60000);
 if (token) void loadDashboard();

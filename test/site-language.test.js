@@ -55,7 +55,7 @@ test('landing/account and launcher authorization ship English HTML and both lang
     assert.match(html, /<html lang="en">/);
     assert.match(html, /data-language="en"/);
     assert.match(html, /data-language="ru"/);
-    assert.match(html, /src="\/i18n.js\?v=8"/);
+    assert.match(html, /src="\/i18n.js\?v=9"/);
     assert.doesNotMatch(html, /[А-Яа-яЁё]/);
   }
 });

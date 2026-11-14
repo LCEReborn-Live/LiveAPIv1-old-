@@ -22,6 +22,8 @@ let liveEvents = null;
 let liveEventsReconnect = null;
 let dashboardRefreshTimer = null;
 let dashboardNeedsCosmetics = false;
+let dashboardNeedsLeaderboards = false;
+let leaderboardGeneration = 0;
 let skinViewer = null;
 let lastRelayRoom = null;
 let onlineUsers = null;
@@ -40,6 +42,31 @@ function setMessage(element, message, error = false) {
   element.textContent = message;
   element.classList.toggle('error', error);
 }
+
+function renderDashboardLabels() {
+  const labels = {
+    'notifications-kicker': 'НОВЫЕ СОБЫТИЯ',
+    'notifications-title': 'Уведомления',
+    'notifications-description': 'Приглашения в игру и заявки в друзья.',
+    'leaderboard-kicker': 'СТАТИСТИКА ИГРОКОВ',
+    'leaderboard-title': 'Таблица лидеров',
+    'leaderboard-board-label': 'Статистика',
+    'leaderboard-filter-label': 'Показать',
+    'join-portable-help': 'Используешь portable-версию? Открой вкладку Profiles в обновлённом лаунчере и включи browser joins.'
+  };
+  for (const [id, source] of Object.entries(labels)) $(id).textContent = t(source);
+  $('leaderboard-board').setAttribute('aria-label', t('Категория статистики'));
+  $('leaderboard-filter').setAttribute('aria-label', t('Фильтр таблицы'));
+  const boardLabels = ['Путешествия', 'Добыча', 'Фермерство', 'Сражения'];
+  [...$('leaderboard-board').options].forEach((option, index) => { option.textContent = t(boardLabels[index]); });
+  const filterLabels = ['Мои результаты', 'Друзья', 'Все игроки'];
+  [...$('leaderboard-filter').options].forEach((option, index) => { option.textContent = t(filterLabels[index]); });
+}
+window.addEventListener('lce-language-change', () => {
+  renderDashboardLabels();
+  if (token && isAccountPage) void loadDashboard(false, true);
+});
+document.addEventListener('DOMContentLoaded', renderDashboardLabels, { once: true });
 
 function apiUrl(path) {
   if (!apiBase) throw new Error(t('Укажите адрес API'));
@@ -119,6 +146,8 @@ function signOut(clearRemote = true) {
   if (dashboardRefreshTimer) clearTimeout(dashboardRefreshTimer);
   dashboardRefreshTimer = null;
   dashboardNeedsCosmetics = false;
+  dashboardNeedsLeaderboards = false;
+  leaderboardGeneration++;
   accountView.hidden = true;
   authView.hidden = false;
   updateAccountNavigation();
@@ -135,14 +164,17 @@ function startPresence() {
   presenceTimer = setInterval(update, 60 * 1000);
 }
 
-function scheduleRealtimeRefresh(refreshCosmetics = false) {
+function scheduleRealtimeRefresh(refreshCosmetics = false, refreshLeaderboards = false) {
   dashboardNeedsCosmetics ||= refreshCosmetics;
+  dashboardNeedsLeaderboards ||= refreshLeaderboards;
   if (dashboardRefreshTimer) clearTimeout(dashboardRefreshTimer);
   dashboardRefreshTimer = setTimeout(() => {
     const includeCosmetics = dashboardNeedsCosmetics;
+    const includeLeaderboards = dashboardNeedsLeaderboards;
     dashboardRefreshTimer = null;
     dashboardNeedsCosmetics = false;
-    void loadDashboard(includeCosmetics);
+    dashboardNeedsLeaderboards = false;
+    void loadDashboard(includeCosmetics, includeLeaderboards);
   }, 250);
 }
 
@@ -157,9 +189,9 @@ async function connectLiveEvents() {
     const stream = new EventSource(url.href);
     liveEvents = stream;
     stream.addEventListener('update', event => {
-      let refreshCosmetics = false;
-      try { refreshCosmetics = JSON.parse(event.data).kind === 'cosmetics'; } catch {}
-      scheduleRealtimeRefresh(refreshCosmetics);
+      let kind = '';
+      try { kind = JSON.parse(event.data).kind || ''; } catch {}
+      scheduleRealtimeRefresh(kind === 'cosmetics', kind === 'leaderboards');
     });
     stream.onerror = () => {
       stream.close();
@@ -443,11 +475,60 @@ async function action(method, path, body, success) {
   try {
     await request(method, path, body);
     setMessage(accountMessage, success);
-    await loadDashboard(false);
+    await loadDashboard(false, false);
   } catch (error) { setMessage(accountMessage, error.message, true); }
 }
 
-async function loadDashboard(refreshCosmetics = true) {
+function renderNotifications(incoming, invitations) {
+  const list = $('notifications-list');
+  const notifications = [
+    ...incoming.incoming.map(person => row(person.username, t('Хочет добавить тебя'), [
+      { label: t('Принять'), run: () => action('POST', `/friends/requests/${person.id}/accept`, null, t('Заявка принята')) },
+      { label: t('Отклонить'), run: () => action('DELETE', `/friends/requests/${person.id}`, null, t('Заявка отклонена')) }
+    ], skinUrl(person.id, 'skin'))),
+    ...invitations.invitations.map(invite => {
+      const ownerId = Number(invite.owner_id);
+      const join = liveJoinAction(ownerId);
+      return row(invite.owner, t('Приглашает в мир: {world}', { world: invite.name }), [
+        ...(join ? [join] : []),
+        { label: t('Скрыть'), run: () => action('DELETE', `/game-invites/${ownerId}`, null, t('Приглашение скрыто')) }
+      ], skinUrl(ownerId, 'skin'));
+    })
+  ];
+  list.replaceChildren(...notifications);
+  if (!notifications.length) empty(list, t('Новых уведомлений нет.'));
+  $('notification-count').textContent = String(notifications.length);
+}
+
+async function loadLeaderboard() {
+  if (!token || !isAccountPage) return;
+  const generation = ++leaderboardGeneration;
+  const board = $('leaderboard-board').value;
+  const filter = $('leaderboard-filter').value;
+  const list = $('leaderboard-list');
+  setMessage($('leaderboard-message'), t('Загружаю таблицу…'));
+  try {
+    const params = new URLSearchParams({ board, filter, start: '1', count: '15' });
+    const result = await request('GET', `/leaderboards?${params}`);
+    if (generation !== leaderboardGeneration || !token) return;
+    $('leaderboard-count').textContent = String(result.total || 0);
+    const entries = result.rows.map(entry => row(
+      `#${entry.rank} ${entry.username}`,
+      Array.isArray(entry.values) ? entry.values.map(value => Number(value).toLocaleString()).join(' · ') : '',
+      [], skinUrl(entry.user_id, 'skin')
+    ));
+    list.replaceChildren(...entries);
+    if (!entries.length) empty(list, t('Пока нет результатов.'));
+    setMessage($('leaderboard-message'), '');
+  } catch (error) {
+    if (generation !== leaderboardGeneration) return;
+    $('leaderboard-count').textContent = '0';
+    empty(list, t('Не удалось загрузить таблицу.'));
+    setMessage($('leaderboard-message'), error.message, true);
+  }
+}
+
+async function loadDashboard(refreshCosmetics = true, refreshLeaderboards = true) {
   if (!token) return;
   try {
     if (!isAccountPage) {
@@ -456,9 +537,9 @@ async function loadDashboard(refreshCosmetics = true) {
       startPresence();
       return;
     }
-    const [me, friends, incoming, sent, catalog, cosmetics] = await Promise.all([
+    const [me, friends, incoming, sent, catalog, invitations, cosmetics] = await Promise.all([
       request('GET', '/me'), request('GET', '/friends'), request('GET', '/friends/requests'),
-      request('GET', '/friends/requests/sent'), request('GET', '/servers'),
+      request('GET', '/friends/requests/sent'), request('GET', '/servers'), request('GET', '/game-invites'),
       refreshCosmetics ? request('GET', '/me/cosmetics') : Promise.resolve(null)
     ]);
     $('account-name').textContent = me.username;
@@ -468,6 +549,8 @@ async function loadDashboard(refreshCosmetics = true) {
     accountView.hidden = false;
     startPresence();
     void connectLiveEvents();
+    renderNotifications(incoming, invitations);
+    if (refreshLeaderboards) void loadLeaderboard();
     $('friend-count').textContent = friends.friends.length;
     $('server-count').textContent = catalog.servers.length;
     const onlineCount = friends.friends.filter(friend => friend.online).length;
@@ -546,6 +629,8 @@ $('join-dialog').addEventListener('click', event => {
 });
 $('logout').addEventListener('click', () => signOut());
 $('refresh-data').addEventListener('click', () => void loadDashboard());
+$('leaderboard-board').addEventListener('change', () => void loadLeaderboard());
+$('leaderboard-filter').addEventListener('change', () => void loadLeaderboard());
 $('skin-file').addEventListener('change', event => {
   const file = event.target.files?.[0];
   if (file) void uploadCosmetic('skin', file);

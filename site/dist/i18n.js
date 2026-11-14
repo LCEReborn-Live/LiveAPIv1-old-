@@ -1,5 +1,12 @@
 (() => {
   const translations = {
+    'НОВЫЕ СОБЫТИЯ': 'NEW ACTIVITY', 'Уведомления': 'Notifications', 'Приглашения в игру и заявки в друзья.': 'Game invites and friend requests.',
+    'СТАТИСТИКА ИГРОКОВ': 'PLAYER STATS', 'Таблица лидеров': 'Leaderboards', 'Статистика': 'Board', 'Категория статистики': 'Statistics category',
+    'Путешествия': 'Travel', 'Добыча': 'Mining', 'Фермерство': 'Farming', 'Сражения': 'Combat', 'Показать': 'Show', 'Фильтр таблицы': 'Leaderboard filter',
+    'Мои результаты': 'My score', 'Друзья': 'Friends', 'Все игроки': 'Overall', 'Приглашает в мир: {world}': 'Invited you to {world}', 'Скрыть': 'Dismiss',
+    'Новых уведомлений нет.': 'No new notifications.', 'Загружаю таблицу…': 'Loading leaderboard…', 'Пока нет результатов.': 'No scores yet.',
+    'Не удалось загрузить таблицу.': 'Could not load leaderboard.',
+    'Используешь portable-версию? Открой вкладку Profiles в обновлённом лаунчере и включи browser joins.': 'Using a portable copy? Open Profiles in the updated launcher and enable browser joins.',
     'Место для совместной игры': 'A place to play together', 'Главная': 'Home', 'Миры': 'Worlds', 'Мой персонаж': 'My character',
     'Вернуться в кабинет': 'Back to dashboard',
     'Создано с любовью': 'Made with love',

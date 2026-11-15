@@ -10,10 +10,13 @@ test('website keeps account management and exposes notifications and player lead
   for (const id of [
     'auth-view', 'account-view', 'friend-form', 'friends-list', 'requests-list',
     'notifications-list', 'notification-count', 'leaderboard-board', 'leaderboard-filter',
-    'leaderboard-list', 'leaderboard-count', 'servers-list'
+    'leaderboard-list', 'leaderboard-count', 'skin-file', 'cape-file'
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `missing website control: ${id}`);
   }
+  assert.doesNotMatch(html, /id="(?:servers-list|connection-tools|server-form|relay-form)"/);
+  for (const pane of ['friends', 'cosmetics', 'leaderboards'])
+    assert.match(html, new RegExp(`data-account-pane="${pane}"`));
   for (const route of [
     "request('GET', '/friends')", "request('GET', '/friends/requests')",
     "request('GET', '/game-invites')", "request('GET', `/leaderboards?${params}`)"

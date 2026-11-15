@@ -26,6 +26,12 @@ const STATIC_FILES = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/skinview3d.js', ['skinview3d.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
+  ['/neo.css', ['neo.css', 'text/css; charset=utf-8']],
+  ['/showcase.js', ['showcase.js', 'text/javascript; charset=utf-8']],
+  ['/THIRD-PARTY-NOTICES.md', ['THIRD-PARTY-NOTICES.md', 'text/plain; charset=utf-8']],
+  ['/source-lcereborn-live.zip', ['source-lcereborn-live.zip', 'application/zip']],
+  ['/licenses/neoLegacy-AGPL-3.0.txt', ['licenses/neoLegacy-AGPL-3.0.txt', 'text/plain; charset=utf-8']],
+  ...['live-banner', 'matchmaking', 'leaderboards', 'voice-chat', 'friends-in-game', 'minigame-lobby', 'minigame-menu', 'battle', 'tumble', 'glide'].map(name => [`/assets/${name}.png`, [`assets/${name}.png`, 'image/png']]),
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']]
 ]);
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;

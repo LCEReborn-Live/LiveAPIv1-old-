@@ -12,10 +12,7 @@ let token = localStorage.getItem(tokenKey) || sessionStorage.getItem(tokenKey) |
 if (token) localStorage.setItem(tokenKey, token);
 sessionStorage.removeItem(tokenKey);
 const isAccountPage = location.pathname === '/account';
-if (isAccountPage) {
-  document.body.classList.add('account-page');
-  if (!token) location.replace('/#dashboard');
-}
+if (isAccountPage) document.body.classList.add('account-page');
 let authMode = 'login';
 let presenceTimer = null;
 let liveEvents = null;
@@ -100,14 +97,12 @@ async function checkConnection() {
     const health = await response.json();
     onlineUsers = Number.isSafeInteger(health.online_users) && health.online_users >= 0 ? health.online_users : null;
     renderOnlineUsers();
-    document.querySelector('.relay-panel').hidden = health.relay === 'disabled';
     $('service-state').textContent = t('Служба Live');
     $('service-state').parentElement.classList.add('is-online');
     $('service-state').parentElement.classList.remove('is-offline');
   } catch {
     onlineUsers = null;
     renderOnlineUsers();
-    document.querySelector('.relay-panel').hidden = true;
     $('service-state').textContent = t('Нет соединения');
     $('service-state').parentElement.classList.remove('is-online');
     $('service-state').parentElement.classList.add('is-offline');
@@ -127,10 +122,9 @@ function setAuthMode(mode) {
 
 function updateAccountNavigation() {
   const link = document.querySelector('.header-account');
-  link.href = token ? '/account' : '#dashboard';
+  link.href = '/account';
   link.lastElementChild.textContent = t(token ? 'Вернуться в кабинет' : 'Мой аккаунт');
-  $('dashboard').hidden = !isAccountPage && Boolean(token);
-  document.querySelector('.social-tile').href = token ? '/account#friends' : '#dashboard';
+  document.querySelectorAll('[data-account-cta]').forEach(cta => { cta.href = token ? '/account' : '/account?mode=register'; });
 }
 
 function signOut(clearRemote = true) {
@@ -154,7 +148,7 @@ function signOut(clearRemote = true) {
   if (clearRemote && old) {
     fetch(apiUrl('/sessions/current'), { method: 'DELETE', keepalive: true, headers: { authorization: `Bearer ${old}` } }).catch(() => {});
   }
-  if (isAccountPage) location.replace('/#dashboard');
+  if (isAccountPage) location.replace('/account');
 }
 
 function startPresence() {
@@ -544,23 +538,17 @@ async function loadDashboard(refreshCosmetics = true, refreshLeaderboards = true
     ]);
     $('account-name').textContent = me.username;
     $('profile-initial').textContent = me.username.slice(0, 1).toUpperCase();
-    if (refreshCosmetics) await showCosmetics(me, cosmetics);
     authView.hidden = true;
     accountView.hidden = false;
+    if (refreshCosmetics) await showCosmetics(me, cosmetics);
     startPresence();
     void connectLiveEvents();
     renderNotifications(incoming, invitations);
     if (refreshLeaderboards) void loadLeaderboard();
     $('friend-count').textContent = friends.friends.length;
-    $('server-count').textContent = catalog.servers.length;
     const onlineCount = friends.friends.filter(friend => friend.online).length;
-    $('online-friend-count').textContent = onlineCount;
-    $('summary-world-count').textContent = catalog.servers.length;
-    $('summary-request-count').textContent = incoming.incoming.length;
     $('nav-friend-count').textContent = onlineCount;
     $('nav-friend-count').hidden = onlineCount === 0;
-    $('nav-request-count').textContent = incoming.incoming.length;
-    $('nav-request-count').hidden = incoming.incoming.length === 0;
     const friendList = $('friends-list');
     const sortedFriends = [...friends.friends].sort((a, b) => Number(b.online) - Number(a.online) || a.username.localeCompare(b.username));
     friendList.replaceChildren(...sortedFriends.map(friend => {
@@ -588,18 +576,6 @@ async function loadDashboard(refreshCosmetics = true, refreshLeaderboards = true
       ], skinUrl(person.id, 'skin')))
     );
     if (!incoming.incoming.length && !sent.sent.length) empty(requestList, t('Новых заявок нет.'));
-    const serverList = $('servers-list');
-    serverList.replaceChildren(...catalog.servers.map(server => {
-      const direct = server.direct ? `${server.direct.address}:${server.direct.port}` : null;
-      const relay = server.relay ? `${server.relay.address}:${server.relay.port}` : null;
-      return row(server.name, `${server.owner} · ${direct ? t('Прямой: {address}', { address: direct }) : ''}${direct && relay ? ' · ' : ''}${relay ? `Relay: ${relay}` : ''}`,
-        [...(server.owner_id !== me.id && (server.direct || server.relay) && liveJoinAction(server.owner_id) ? [liveJoinAction(server.owner_id)] : []),
-        { label: t('Копировать адрес'), run: async () => {
-          try { await navigator.clipboard.writeText(direct || relay || ''); setMessage(accountMessage, t('Адрес скопирован')); }
-          catch { setMessage(accountMessage, t('Не удалось скопировать адрес'), true); }
-        } }]);
-    }));
-    if (!catalog.servers.length) empty(serverList, t('Серверов пока нет.'));
   } catch (error) { setMessage(accountMessage, error.message, true); }
 }
 
@@ -694,33 +670,6 @@ $('friend-suggestions').addEventListener('keydown', event => {
 document.addEventListener('pointerdown', event => {
   if (!event.target.closest('#friend-form, #friend-suggestions')) hideFriendSuggestions();
 });
-$('server-form').addEventListener('submit', event => {
-  event.preventDefault();
-  void action('PUT', '/servers/mine', {
-    name: $('server-name').value.trim(), address: $('server-address').value.trim(), port: Number($('server-port').value)
-  }, t('Сервер опубликован'));
-});
-$('relay-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  try {
-    const room = await request('POST', '/relay/rooms', { name: $('relay-name').value.trim() });
-    lastRelayRoom = room;
-    renderRelayResult();
-    $('relay-result').hidden = false;
-    setMessage(accountMessage, t('Relay комната создана'));
-    await loadDashboard();
-  } catch (error) { setMessage(accountMessage, error.message, true); }
-});
-
-function renderRelayResult() {
-  if (!lastRelayRoom) return;
-  const room = lastRelayRoom;
-  const tlsSetup = room.tls ? '$env:LIVE_RELAY_TLS = "1"\n' : '';
-  const command = `${tlsSetup}node src/relay-agent.js ${room.id} ${room.secret} ${room.address} ${room.control_port} 25570`;
-  $('relay-result').textContent = t('Комната: {id}\nАдрес игроков: {address}\nКоманды на машине хоста (PowerShell):\n{command}\n\nСохраните секрет сейчас: повторно API его не покажет.', {
-    id: room.id, address: `${room.address}:${room.port}`, command
-  });
-}
 
 window.addEventListener('lce-language-change', () => {
   renderOnlineUsers();
@@ -728,24 +677,25 @@ window.addEventListener('lce-language-change', () => {
   setAuthMode(authMode);
   setMessage(accountMessage, '');
   setMessage($('cosmetics-message'), '');
-  renderRelayResult();
   $('service-state').textContent = t($('service-state').parentElement.classList.contains('is-online') ? 'Служба Live' : 'Нет соединения');
   if (token) void loadDashboard(false);
 });
 
 function markNavigation() {
-  const selected = isAccountPage ? location.hash.slice(1) || 'friends' : 'home';
+  const hash = location.hash.slice(1);
+  const selected = ['cosmetics', 'leaderboards'].includes(hash) ? hash : 'friends';
+  for (const pane of document.querySelectorAll('[data-account-pane]')) pane.hidden = pane.dataset.accountPane !== selected;
   for (const link of document.querySelectorAll('[data-nav]')) {
     const active = link.dataset.nav === selected;
     link.classList.toggle('active', active);
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  if (location.hash === '#connection-tools') $('connection-tools').open = true;
 }
 window.addEventListener('hashchange', markNavigation);
 markNavigation();
 updateAccountNavigation();
+if (new URLSearchParams(location.search).get('mode') === 'register') setAuthMode('register');
 void checkConnection();
 setInterval(() => void checkConnection(), 15000);
 if (token) void loadDashboard();

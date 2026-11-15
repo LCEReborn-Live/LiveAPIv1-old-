@@ -1,0 +1,14 @@
+lcereborn.xyz, live.lcereborn.xyz, api.lcereborn.xyz, api.kerneldev.qzz.io {
+	@website_files path /assets/* /neo.css /showcase.js /THIRD-PARTY-NOTICES.md /source-lcereborn-live.zip /licenses/*
+	handle @website_files {
+		root * /opt/lcereborn-live/site/dist
+		header Cache-Control "no-cache"
+		file_server
+	}
+	handle {
+		rewrite /account /
+		reverse_proxy 127.0.0.1:8080 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+}

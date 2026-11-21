@@ -8,6 +8,7 @@ import { isIP } from 'node:net';
 import { Relay } from './relay.js';
 import { RemoteRelay } from './remote-relay.js';
 import { RateLimiter, configuredLimit } from './rate-limit.js';
+import { ACHIEVEMENT_IDS, ACHIEVEMENT_CATALOG } from './achievements.js';
 
 const SESSION_MS = 365 * 24 * 60 * 60 * 1000;
 const PRESENCE_MS = 90 * 1000;
@@ -183,6 +184,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     registration: [configuredLimit('LIVE_RATE_REGISTRATION_IP', 5), 0],
     authorization: [configuredLimit('LIVE_RATE_AUTH_IP', 30), 0],
     rooms: [configuredLimit('LIVE_RATE_ROOMS_IP', 20), configuredLimit('LIVE_RATE_ROOMS_ACCOUNT', 6)],
+    achievements: [configuredLimit('LIVE_RATE_ACHIEVEMENTS_IP', 120), configuredLimit('LIVE_RATE_ACHIEVEMENTS_ACCOUNT', 30)],
     tickets: [configuredLimit('LIVE_RATE_TICKETS_IP', 180), configuredLimit('LIVE_RATE_TICKETS_ACCOUNT', 90)],
     writes: [configuredLimit('LIVE_RATE_WRITES_IP', 300), configuredLimit('LIVE_RATE_WRITES_ACCOUNT', 150)],
     reads: [configuredLimit('LIVE_RATE_READS_IP', 900), configuredLimit('LIVE_RATE_READS_ACCOUNT', 450)]
@@ -194,6 +196,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     if (['POST /sessions', 'POST /device/start', 'POST /device/token'].includes(route)) return 'authorization';
     if (route === 'POST /relay/rooms') return 'rooms';
     if (/^POST \/servers\/\d+\/join-ticket$/.test(route) || route === 'POST /join-tickets/consume') return 'tickets';
+    if (route === 'PUT /me/achievements') return 'achievements';
     if (route.startsWith('GET ')) return 'reads';
     return 'writes';
   }
@@ -271,9 +274,10 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       updated_at INTEGER NOT NULL,
       PRIMARY KEY(user_id, board)
     );
-    CREATE TABLE IF NOT EXISTS live_achievements (
+    CREATE TABLE IF NOT EXISTS user_achievements (
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       achievement_id INTEGER NOT NULL,
+      first_seen_at INTEGER NOT NULL,
       PRIMARY KEY(user_id, achievement_id)
     );`);
   db.exec(`CREATE TABLE IF NOT EXISTS relay_state (
@@ -623,25 +627,36 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const policy = ratePolicy(route);
         enforceRate(`${policy}:account`, user.id, rateLimits[policy][1]);
       }
-      const achievementProfile = /^GET \/users\/(\d+)\/achievements$/.exec(route);
-      if (route === 'GET /me/achievements' || achievementProfile) {
-        const owner = achievementProfile ? routeId(achievementProfile[1]) : user.id;
-        if (owner !== user.id && !areFriends(user.id, owner)) fail(404, 'Achievement profile not available');
-        const unlocked = all('SELECT achievement_id AS id FROM live_achievements WHERE user_id = ? ORDER BY achievement_id', owner);
-        return respond(response, 200, { catalog: 'lce-wiiu-v1', unlocked });
+      if (route === 'GET /achievements') {
+        return respond(response, 200, { catalog: ACHIEVEMENT_CATALOG, ids: [...ACHIEVEMENT_IDS], source: 'client-reported' });
       }
       if (route === 'PUT /me/achievements') {
         const body = await readBody(request);
-        if (body.catalog !== 'lce-wiiu-v1' || !Array.isArray(body.unlocked) || body.unlocked.length > 93
-          || body.unlocked.some(id => !Number.isInteger(id) || id < 0 || id > 96 || [20, 21, 25, 28].includes(id))) {
-          fail(400, 'Invalid achievements');
-        }
+        if (body.catalog !== ACHIEVEMENT_CATALOG || !Array.isArray(body.unlocked)
+            || body.unlocked.length > ACHIEVEMENT_IDS.size
+            || body.unlocked.some(id => !Number.isInteger(id) || !ACHIEVEMENT_IDS.has(id))
+            || new Set(body.unlocked).size !== body.unlocked.length
+            || Object.keys(body).some(key => !['catalog', 'unlocked'].includes(key)))
+          fail(400, 'Invalid achievement snapshot');
+        const now = Date.now();
         db.exec('BEGIN');
+        let added = 0;
         try {
-          for (const id of body.unlocked) run('INSERT OR IGNORE INTO live_achievements VALUES (?, ?)', user.id, id);
+          for (const id of body.unlocked)
+            added += Number(run('INSERT OR IGNORE INTO user_achievements VALUES (?, ?, ?)', user.id, id, now).changes);
           db.exec('COMMIT');
         } catch (error) { db.exec('ROLLBACK'); throw error; }
-        return respond(response, 200, { ok: true });
+        if (added) notifyUsers([user.id], 'achievements');
+        return respond(response, 200, { ok: true, added, source: 'client-reported' });
+      }
+      const userAchievements = /^GET \/users\/(\d+)\/achievements$/.exec(route);
+      if (route === 'GET /me/achievements' || userAchievements) {
+        const userId = userAchievements ? routeId(userAchievements[1]) : user.id;
+        const target = query('SELECT id, username FROM users WHERE id = ?', userId);
+        if (!target) fail(404, 'User not found');
+        const unlocked = all('SELECT achievement_id AS id, first_seen_at FROM user_achievements WHERE user_id = ? ORDER BY first_seen_at DESC, achievement_id', userId);
+        return respond(response, 200, { user: target, catalog: ACHIEVEMENT_CATALOG,
+          total: ACHIEVEMENT_IDS.size, unlocked, source: 'client-reported' });
       }
       if (route === 'GET /leaderboards') {
         const board = url.searchParams.get('board') || '';

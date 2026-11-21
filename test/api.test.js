@@ -75,7 +75,13 @@ test('accounts, sessions, friends and server listings', async () => {
     assert.equal((await call('POST', '/v1/wiiu/me/achievements', { ...achievements, unlocked: [0, 96] }, deviceSession.data.token)).status, 200);
     assert.equal((await call('POST', '/v1/wiiu/me/achievements', { ...achievements, unlocked: [20] }, deviceSession.data.token)).status, 400);
     const achievementProfile = `/v1/users/${deviceSession.data.user.id}/achievements`;
-    assert.deepEqual((await call('GET', achievementProfile, undefined, bob)).data.unlocked, [{ id: 0 }, { id: 1 }, { id: 96 }]);
+    const friendAchievements = await call('GET', achievementProfile, undefined, bob);
+    assert.equal(friendAchievements.status, 200);
+    assert.deepEqual(friendAchievements.data.unlocked.map(item => item.id).sort((a, b) => a - b), [0, 1, 96]);
+    const ownAchievements = await call('GET', '/v1/me/achievements', undefined, deviceSession.data.token);
+    assert.equal(ownAchievements.status, 200);
+    assert.equal(ownAchievements.data.user.id, deviceSession.data.user.id);
+    assert.deepEqual(ownAchievements.data, friendAchievements.data);
     assert.equal((await call('POST', '/presence', { status: 'game', activity: 'world', platform: 'wiiu' }, bob)).status, 200);
     assert.equal((await call('POST', '/presence', { status: 'website' }, bob)).data.preserved, true);
     const wiiuFriend = (await call('GET', '/friends', undefined, alice)).data.friends[0];
@@ -84,7 +90,8 @@ test('accounts, sessions, friends and server listings', async () => {
     assert.equal((await call('POST', '/presence', { status: 'launcher', platform: 'wiiu' }, bob)).status, 200);
     assert.equal((await call('GET', '/friends', undefined, alice)).data.friends[0].presence, 'launcher');
     assert.equal((await call('DELETE', `/friends/${sent[0].id}`, undefined, alice)).status, 200);
-    assert.equal((await call('GET', achievementProfile, undefined, bob)).status, 404);
+    assert.equal((await call('GET', achievementProfile, undefined, bob)).status, 200);
+    assert.equal((await call('GET', achievementProfile)).status, 401);
     assert.equal((await call('POST', '/friends/requests', { username: 'Bob' }, alice)).status, 201);
     assert.equal((await call('POST', `/v1/wiiu/friends/requests/sent/${sent[0].id}/remove`, {}, alice)).status, 200);
     assert.equal((await call('GET', '/friends', undefined, bob)).data.friends.length, 0);

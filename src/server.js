@@ -33,7 +33,7 @@ const STATIC_FILES = new Map([
   ['/neo.css', ['neo.css', 'text/css; charset=utf-8']],
   ...['style.css', 'live-mount.css', 'live-pages.css', 'wiki/style.css', 'plugins/flickity/flickity.css']
     .map(file => [`/${file}`, [file, 'text/css; charset=utf-8']]),
-  ...['header.js', 'news.js', 'vines.js', 'live-menu.js', 'fixTextLayoutHeight.js']
+  ...['header.js', 'news.js', 'vines.js', 'live-menu.js', 'fixTextLayoutHeight.js', 'wiiu-download.js']
     .map(name => [`/scripts/main/${name}`, [`scripts/main/${name}`, 'text/javascript; charset=utf-8']]),
   ...['dropDown.html', 'news.html'].map(name => [`/plugins/template/${name}`, [`plugins/template/${name}`, 'text/html; charset=utf-8']]),
   ...['bg/dirt', 'bg/stone', 'bg/stone_bricks', 'bg/spruce_planks', 'bg/vine', 'bg/chiseled_quartz_block_top',

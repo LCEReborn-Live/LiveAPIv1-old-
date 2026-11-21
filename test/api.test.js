@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,6 +47,8 @@ test('accounts, sessions, friends and server listings', async () => {
     assert.equal((await call('POST', '/device/authorize', { user_code: device.user_code, allow: true }, alice)).status, 200);
     const deviceSession = await call('POST', '/device/token', { device_code: device.device_code });
     assert.equal(deviceSession.status, 201);
+    const expectedUuid = createHash('sha256').update(`LCEReborn-Live-player-v1:${deviceSession.data.user.id}`).digest('hex').slice(0, 32);
+    assert.equal(deviceSession.data.player_uuid, expectedUuid);
     assert.equal((await call('GET', '/me', undefined, deviceSession.data.token)).data.username, 'Alice');
     assert.equal((await call('POST', '/device/token', { device_code: device.device_code })).status, 410);
     const denied = (await call('POST', '/device/start')).data;
@@ -66,6 +69,13 @@ test('accounts, sessions, friends and server listings', async () => {
     assert.equal((await call('POST', '/friends/requests', { username: 'Bob' }, alice)).status, 201);
     assert.equal((await call('POST', `/friends/requests/${incoming[0].id}/accept`, undefined, bob)).status, 200);
     assert.equal((await call('GET', '/friends', undefined, alice)).data.friends[0].username, 'Bob');
+    const achievements = { catalog: 'lce-wiiu-v1', unlocked: [1, 96] };
+    assert.equal((await call('POST', '/v1/wiiu/me/achievements', achievements)).status, 401);
+    assert.equal((await call('PUT', '/v1/me/achievements', achievements, alice)).status, 200);
+    assert.equal((await call('POST', '/v1/wiiu/me/achievements', { ...achievements, unlocked: [0, 96] }, deviceSession.data.token)).status, 200);
+    assert.equal((await call('POST', '/v1/wiiu/me/achievements', { ...achievements, unlocked: [20] }, deviceSession.data.token)).status, 400);
+    const achievementProfile = `/v1/users/${deviceSession.data.user.id}/achievements`;
+    assert.deepEqual((await call('GET', achievementProfile, undefined, bob)).data.unlocked, [{ id: 0 }, { id: 1 }, { id: 96 }]);
     assert.equal((await call('POST', '/presence', { status: 'game', activity: 'world', platform: 'wiiu' }, bob)).status, 200);
     assert.equal((await call('POST', '/presence', { status: 'website' }, bob)).data.preserved, true);
     const wiiuFriend = (await call('GET', '/friends', undefined, alice)).data.friends[0];
@@ -74,6 +84,9 @@ test('accounts, sessions, friends and server listings', async () => {
     assert.equal((await call('POST', '/presence', { status: 'launcher', platform: 'wiiu' }, bob)).status, 200);
     assert.equal((await call('GET', '/friends', undefined, alice)).data.friends[0].presence, 'launcher');
     assert.equal((await call('DELETE', `/friends/${sent[0].id}`, undefined, alice)).status, 200);
+    assert.equal((await call('GET', achievementProfile, undefined, bob)).status, 404);
+    assert.equal((await call('POST', '/friends/requests', { username: 'Bob' }, alice)).status, 201);
+    assert.equal((await call('POST', `/v1/wiiu/friends/requests/sent/${sent[0].id}/remove`, {}, alice)).status, 200);
     assert.equal((await call('GET', '/friends', undefined, bob)).data.friends.length, 0);
     assert.equal((await call('PUT', '/servers/mine', { name: 'World', address: '127.0.0.1', port: 25570 }, alice)).status, 200);
     assert.equal((await call('GET', '/servers', undefined, bob)).data.servers[0].owner, 'Alice');

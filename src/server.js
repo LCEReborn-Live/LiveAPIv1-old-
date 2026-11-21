@@ -270,6 +270,11 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       values_json TEXT NOT NULL,
       updated_at INTEGER NOT NULL,
       PRIMARY KEY(user_id, board)
+    );
+    CREATE TABLE IF NOT EXISTS live_achievements (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      achievement_id INTEGER NOT NULL,
+      PRIMARY KEY(user_id, achievement_id)
     );`);
   db.exec(`CREATE TABLE IF NOT EXISTS relay_state (
     key TEXT PRIMARY KEY,
@@ -475,7 +480,14 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         return response.end(request.method === 'HEAD' ? undefined : data);
       }
       const path = url.pathname.startsWith('/v1/') ? url.pathname.slice(3) : url.pathname;
-      const route = `${request.method} ${path}`;
+      let route = `${request.method} ${path}`;
+      // Cafe nlibcurl in Cemu supports GET and POST. These exact aliases use
+      // the same authenticated handlers as the desktop methods.
+      if (request.method === 'POST') {
+        const removal = /^\/wiiu(\/friends\/requests\/(?:sent\/)?\d+|\/game-invites\/\d+)\/remove$/.exec(path);
+        if (removal) route = `DELETE ${removal[1]}`;
+        else if (path === '/wiiu/me/achievements') route = 'PUT /me/achievements';
+      }
       if (route === 'POST /internal/relay/authorize') {
         const secret = process.env.LIVE_RELAY_AUTH_SECRET || '';
         if (!secret || request.headers['x-live-relay-secret'] !== secret) return respond(response, 403, { error: 'Forbidden' });
@@ -603,12 +615,33 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
           db.exec('COMMIT');
           updatePresenceState(Number(account.id), lastSeen, 'launcher', '');
         } catch (error) { db.exec('ROLLBACK'); throw error; }
-        return respond(response, 201, { token, user: publicUser(account, true) });
+        const player_uuid = createHash('sha256').update(`LCEReborn-Live-player-v1:${account.id}`).digest('hex').slice(0, 32);
+        return respond(response, 201, { token, player_uuid, user: publicUser(account, true) });
       }
       const user = authenticate(request);
       if (route !== 'GET /events') {
         const policy = ratePolicy(route);
         enforceRate(`${policy}:account`, user.id, rateLimits[policy][1]);
+      }
+      const achievementProfile = /^GET \/users\/(\d+)\/achievements$/.exec(route);
+      if (route === 'GET /me/achievements' || achievementProfile) {
+        const owner = achievementProfile ? routeId(achievementProfile[1]) : user.id;
+        if (owner !== user.id && !areFriends(user.id, owner)) fail(404, 'Achievement profile not available');
+        const unlocked = all('SELECT achievement_id AS id FROM live_achievements WHERE user_id = ? ORDER BY achievement_id', owner);
+        return respond(response, 200, { catalog: 'lce-wiiu-v1', unlocked });
+      }
+      if (route === 'PUT /me/achievements') {
+        const body = await readBody(request);
+        if (body.catalog !== 'lce-wiiu-v1' || !Array.isArray(body.unlocked) || body.unlocked.length > 93
+          || body.unlocked.some(id => !Number.isInteger(id) || id < 0 || id > 96 || [20, 21, 25, 28].includes(id))) {
+          fail(400, 'Invalid achievements');
+        }
+        db.exec('BEGIN');
+        try {
+          for (const id of body.unlocked) run('INSERT OR IGNORE INTO live_achievements VALUES (?, ?)', user.id, id);
+          db.exec('COMMIT');
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+        return respond(response, 200, { ok: true });
       }
       if (route === 'GET /leaderboards') {
         const board = url.searchParams.get('board') || '';

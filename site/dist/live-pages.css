@@ -1,0 +1,130 @@
+.mounted-live {
+  --bg: #18191f;
+  --surface: #323651;
+  --raised: #454b5c;
+  --line: #757886;
+  --ink: #f1f0f5;
+  --muted: #ccd0dc;
+  --accent: #a8dded;
+  --pixel: 'Minecraft Regular', Consolas, monospace;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+
+.mounted-live > main { flex: 1; }
+
+.mounted-live :focus-visible { outline-color: var(--accent); }
+.mounted-live .dashboard-section { width: min(1220px, calc(100% - 48px)); padding-top: 114px; padding-bottom: 46px; }
+.mounted-live .back-home { margin-bottom: 12px; color: var(--accent); font-family: var(--pixel); }
+.mounted-live .language-switch { gap: 0; padding: 2px; border: 1px solid #696965; background: #252522; }
+.mounted-live .language-switch button { color: #e1d7c6; }
+.mounted-live .language-switch [aria-pressed=true] { color: white; background: #5e5e63; }
+.mounted-live .button, .mounted-live .skin-file-button, .mounted-live .item button, .mounted-live .item .join-action {
+  border: 1px solid #14151b;
+  border-radius: 0;
+  color: white;
+  background: #5e5e63 url('/img/gui/button.png') center / 100% 100%;
+  box-shadow: 0 2px #101116;
+  font-family: var(--pixel);
+  font-weight: normal;
+  text-shadow: 1px 1px #19191c;
+}
+.mounted-live .button:hover, .mounted-live .skin-file-button:hover, .mounted-live .item button:hover { filter: brightness(1.22); }
+.mounted-live .button-primary { background-image: linear-gradient(#164d5b2e, #164d5b82), url('/img/gui/button.png'); }
+.mounted-live input, .mounted-live select { border-radius: 0; background: #222327; border-color: #85878f; }
+.mounted-live input::placeholder { color: #afb3c2; }
+.mounted-live h1, .mounted-live h2, .mounted-live h3 { font-family: var(--pixel); font-weight: normal; letter-spacing: 0; }
+.mounted-live .section-kicker, .mounted-live .tile-tag, .mounted-live .preview-caption, .mounted-live .account-overline { color: #e1ddb8; font-family: var(--pixel); letter-spacing: .035em; }
+
+.mounted-live .account-head {
+  margin-bottom: 15px;
+  padding: 14px;
+  border: 2px solid #18191f;
+  outline: 2px solid #73747d;
+  background: #5e5e63;
+}
+.mounted-live .account-head h1 { margin: 4px 0; overflow-wrap: anywhere; }
+.mounted-live .account-profile { min-width: 0; }
+.mounted-live .avatar-frame { width: 54px; height: 54px; background: #303349; border: 2px solid #18191f; }
+.mounted-live .profile-initial { color: white; font-family: var(--pixel); font-size: 23px; }
+
+.account-workspace { display: grid; grid-template-columns: minmax(170px, 215px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.account-content { min-width: 0; }
+.mounted-live .account-tabs { display: grid; gap: 0; margin: 0; padding: 8px; border: 2px solid #14151a; outline: 2px solid #626567; background: linear-gradient(#0007, #0009), url('/img/bg/stone.png') 0 0 / 32px; }
+.mounted-live .account-tabs a { display: flex; margin: 0; padding: 10px 7px; border: 1px solid transparent; color: #f0eff1; font: 14px var(--pixel); }
+.mounted-live .account-tabs a.active, .mounted-live .account-tabs a:hover { border-color: #b5bbc5; background: #5b667f; color: white; }
+.mounted-live .account-tabs .count-pill { margin-left: auto; }
+
+.mounted-live .panel, .mounted-live .cosmetics-panel, .mounted-live dialog {
+  border: 2px solid #17181f;
+  border-radius: 0;
+  outline: 2px solid #777b89;
+  background: var(--surface);
+  color: var(--ink);
+}
+.mounted-live .panel { padding: 11px; }
+.mounted-live .panel-title, .mounted-panel-title {
+  min-height: 42px;
+  margin: -11px -11px 10px;
+  padding: 8px 10px;
+  background: #575f77;
+  border-bottom: 3px solid #252735;
+}
+.mounted-live .panel-title h3, .mounted-panel-title { margin-top: 0; font-size: 18px; }
+.mounted-live .panel-title .section-kicker { display: none; }
+.mounted-live .count-pill { background: #32374b; border-radius: 0; font-family: var(--pixel); }
+.mounted-live .friend-grid { grid-template-columns: 1fr; gap: 3px; margin-top: 12px; }
+.mounted-live .friend-grid > .item { min-height: 59px; }
+.mounted-live .item, .mounted-live .empty, .mounted-live .friend-suggestions {
+  padding: 8px;
+  border: 1px solid #696f81;
+  border-radius: 0;
+  background: #40465a;
+}
+.mounted-live .item strong { font-family: var(--pixel); font-weight: normal; }
+.mounted-live .item small { color: #dde0e9; }
+.mounted-live .item-avatar, .mounted-live .avatar-placeholder { width: 34px; height: 34px; background: #303344; }
+.mounted-live .friend-suggestions { top: 102px; left: 11px; width: min(440px, calc(100% - 22px)); }
+.mounted-live .activity-grid { gap: 15px; margin-top: 15px; }
+.mounted-live .skin-preview-wrap { background: #252735 url('/img/bg/stone_bricks.png') center / 32px; background-blend-mode: multiply; border: 2px solid #b2b3bb; border-radius: 0; }
+.mounted-live .skin-remove { color: #e1e3ef; }
+.mounted-live .cosmetics-panel { padding: 14px; gap: 17px; }
+
+.mounted-live .account-login { width: min(425px, 100%); margin: 16px auto 28px; }
+.mounted-live .account-login .tabs { gap: 4px; margin: 0 0 14px; padding-bottom: 6px; border-color: #727887; }
+.mounted-live .account-login .tab { padding: 7px 9px; border: 1px solid transparent; background: #292d3e; color: #e1e3ef; font-family: var(--pixel); font-size: 12px; }
+.mounted-live .account-login .tab.active { border-color: #aeb6ca; background: #575f77; color: white; }
+.account-login form { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 12px; padding: 0 2px 4px; }
+.account-login label { margin: 0; color: #e1e3ef; font: 13px var(--pixel); }
+.account-login input { min-width: 0; min-height: 37px; padding: 6px 8px; }
+.account-login button[type=submit] { grid-column: 2; justify-self: start; min-height: 36px; padding: 6px 15px; }
+.mounted-live .authorization-main { width: min(485px, calc(100% - 36px)); margin: 0 auto; padding: 114px 0 55px; }
+.mounted-live .authorization-main h1 { font-size: 26px; }
+.mounted-live .authorization-main > p { color: var(--muted); }
+.mounted-live .authorization-main .panel { padding-bottom: 17px; }
+.mounted-panel-title { margin-top: -11px; }
+.mounted-live .authorization-main #code { color: #c3e0f8; background: #222327; font-family: var(--pixel); }
+.mounted-live #device-code-input { text-transform: uppercase; font-size: 20px; font-family: var(--pixel); letter-spacing: .11em; }
+.mounted-live .panel:has(#device-code-form:not([hidden])) .authorization-confirmation { display: none; }
+.mounted-live #identity { margin-block: 12px; color: #d6d9e6; }
+.mounted-live #auth-switch { margin-top: 10px; }
+
+.mounted-footer { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px; padding: 12px 16px; font: 12px var(--pixel); background: #0c0e0f; color: #adb4c4; }
+.mounted-footer a:hover { color: white; }
+.mounted-footer .service-indicator { margin: 0; }
+
+@media (max-width: 760px) {
+  .mounted-live .dashboard-section { width: calc(100% - 32px); }
+  .account-workspace { grid-template-columns: 1fr; }
+  .mounted-live .account-tabs { display: flex; flex-wrap: wrap; }
+  .mounted-live .account-tabs a { font-size: 12px; }
+}
+
+@media (max-width: 390px) {
+  .mounted-live .mounted-header { padding-inline: 8px; }
+  .mounted-live .mounted-brand { font-size: 13px; }
+  .mounted-live .mounted-button { font-size: 10px; padding-inline: 5px; }
+  .mounted-live .language-switch button { padding-inline: 4px; }
+}

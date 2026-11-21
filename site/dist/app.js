@@ -287,6 +287,9 @@ function showFriendActivity(card, friend) {
 function friendPresence(friend) {
   if (!friend.online) return t('Не в сети');
   const activities = { battle: 'Battle', tumble: 'Tumble', glide: 'Glide', build: 'Build' };
+  if (friend.platform === 'wiiu')
+    return friend.presence === 'game' || friend.presence === 'minigame'
+      ? t('Играет на Wii U') : t('В сети на Wii U');
   if (friend.presence === 'minigame' && activities[friend.activity]) return t('В сети | В игре: {activity}', { activity: activities[friend.activity] });
   if (friend.presence === 'game') return t('В сети | В игре');
   if (friend.presence === 'website') return t('В сети | На сайте');

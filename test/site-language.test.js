@@ -49,10 +49,10 @@ test('English is default; switching translates text/attributes and persists acro
   assert.deepEqual(second.events, ['lce-language-change']);
 });
 
-test('landing/account and launcher authorization ship English HTML and both language controls', () => {
-  for (const file of ['index.html', 'authorize.html']) {
+test('account and launcher authorization ship English HTML and both language controls', () => {
+  for (const file of ['account.html', 'authorize.html']) {
     const html = readFileSync(new URL(`../site/dist/${file}`, import.meta.url), 'utf8');
-    assert.match(html, /<html lang="en">/);
+    assert.match(html, /<html\b[^>]*\blang="en"/);
     assert.match(html, /data-language="en"/);
     assert.match(html, /data-language="ru"/);
     assert.match(html, /src="\/i18n.js\?v=[^"]+"/);

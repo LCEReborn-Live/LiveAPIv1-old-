@@ -4,15 +4,35 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer"><title>Launcher sign-in — LCE Live</title>
   <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=15"><script src="/i18n.js?v=9"></script><script defer src="/authorize.js?v=3"></script>
-</head>
-<body class="authorization-page">
-  <header class="console-header"><div class="header-inner wrap"><a class="brand" href="/"><img class="brand-logo" src="/favicon.svg?v=3" alt="" width="44" height="44"><span>LCE<span class="brand-light">LIVE</span></span></a><span class="header-divider"></span><span class="header-caption">A place to play together</span><div class="header-right"><a class="header-account" href="/">Back to Live <span aria-hidden="true">↗</span></a><div class="language-switch" role="group" aria-label="Language"><button type="button" data-language="en">EN</button><button type="button" data-language="ru">RU</button></div></div></div></header>
+  <meta name="theme-color" content="#202025">
+  <link rel="stylesheet" href="/neo.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/live-mount.css"><link rel="stylesheet" href="/live-pages.css"><script src="/i18n.js?v=community-1"></script><script defer src="/authorize.js?v=4"></script>
+<script src="/scripts/main/live-menu.js" defer></script>
+<script src="/scripts/main/header.js" defer></script>
+<script src="/scripts/main/vines.js" defer></script></head>
+<body class="mounted-live authorization-page">
+  <header class="header mounted-header">
+  <a class="mounted-brand" href="/">LCEReborn <b>Live</b></a>
+  <div id="vines" class="vines" aria-hidden="true"></div>
+  <div class="mounted-header-actions"><div class="language-switch" role="group" aria-label="Language">
+  <button type="button" data-language="en" aria-pressed="true">EN</button><button type="button" data-language="ru" aria-pressed="false">RU</button>
+</div><a class="header-account mounted-button" href="/account"><span>My account</span></a></div>
+</header>
+<div class="dropDownContainer closed">
+  <div class="dropDown"><div id="dropDownContent"></div></div>
+  <div class="dropDownButton" id="dropDownToggle"><img src="/img/gui/arrow.png" width="32" height="16" id="dropDownArrow" alt=""></div>
+</div>
+
   <main class="authorization-main">
-    <p class="section-kicker">LAUNCHER SIGN-IN</p><h1>Allow access?</h1>
-    <p>Compare this code with the one in your launcher. Only allow access if you started this sign-in.</p>
+    <h1>Connect your device</h1>
+    <p>Only allow access if you started this sign-in.</p>
     <div class="panel">
-      <p>Confirmation code: <strong id="code">—</strong></p><p id="identity">Checking your account…</p>
+      <h2 class="mounted-panel-title">Wii U sign-in</h2>
+      <form id="device-code-form" hidden>
+        <label for="device-code-input">Code shown on your device</label>
+        <input id="device-code-input" required minlength="12" maxlength="12" pattern="[A-Fa-f0-9]{12}" autocomplete="off" spellcheck="false" autocapitalize="characters">
+        <button class="button button-primary" style="margin-top:16px" type="submit">Continue</button>
+      </form>
+      <p class="authorization-confirmation"><span>Confirmation code:</span> <strong id="code">—</strong></p><p id="identity">Checking your account…</p>
       <form id="login" hidden>
         <label for="username">Username</label><input id="username" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" autocomplete="username">
         <label for="password" style="margin-top:15px">Password</label><input id="password" type="password" required minlength="10" autocomplete="current-password">
@@ -23,5 +43,6 @@
       <p id="message" class="form-message" role="status"></p>
     </div>
   </main>
+<footer class="mounted-footer"><a href="/">LCEReborn Live</a><a href="/guide/">Wii U guide</a></footer>
 </body>
 </html>

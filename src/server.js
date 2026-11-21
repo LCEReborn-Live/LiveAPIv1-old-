@@ -15,8 +15,12 @@ const LISTING_MS = 5 * 60 * 1000;
 const MAX_BODY = 16 * 1024;
 const STATIC_FILES = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
-  ['/account', ['index.html', 'text/html; charset=utf-8']],
+  ['/index.htm', ['index.html', 'text/html; charset=utf-8']],
+  ['/account', ['account.html', 'text/html; charset=utf-8']],
   ['/authorize', ['authorize.html', 'text/html; charset=utf-8']],
+  ...['/downloads', '/downloads/', '/unistore/index.htm'].map(url => [url, ['unistore/index.htm', 'text/html; charset=utf-8']]),
+  ...['/guide', '/guide/', '/wiki/tutorials/installinganduploadingunistorecontent/index.htm']
+    .map(url => [url, ['wiki/tutorials/installinganduploadingunistorecontent/index.htm', 'text/html; charset=utf-8']]),
   ['/authorize.js', ['authorize.js', 'text/javascript; charset=utf-8']],
   ['/i18n.js', ['i18n.js', 'text/javascript; charset=utf-8']],
   ['/live-banner.png', ['assets/live-banner.png', 'image/png']],
@@ -27,6 +31,17 @@ const STATIC_FILES = new Map([
   ['/skinview3d.js', ['skinview3d.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/neo.css', ['neo.css', 'text/css; charset=utf-8']],
+  ...['style.css', 'live-mount.css', 'live-pages.css', 'wiki/style.css', 'plugins/flickity/flickity.css']
+    .map(file => [`/${file}`, [file, 'text/css; charset=utf-8']]),
+  ...['header.js', 'news.js', 'vines.js', 'live-menu.js', 'fixTextLayoutHeight.js']
+    .map(name => [`/scripts/main/${name}`, [`scripts/main/${name}`, 'text/javascript; charset=utf-8']]),
+  ...['dropDown.html', 'news.html'].map(name => [`/plugins/template/${name}`, [`plugins/template/${name}`, 'text/html; charset=utf-8']]),
+  ...['bg/dirt', 'bg/stone', 'bg/stone_bricks', 'bg/spruce_planks', 'bg/vine', 'bg/chiseled_quartz_block_top',
+    'gui/exp', 'gui/arrow', 'gui/button', 'gui/home', 'gui/faqs', 'gui/oreui/worlds', 'gui/oreui/other', 'gui/oreui/resourcepacks']
+    .map(name => [`/img/${name}.png`, [`img/${name}.png`, 'image/png']]),
+  ['/plugins/font/1_MinecraftRegular1.woff', ['plugins/font/1_MinecraftRegular1.woff', 'font/woff']],
+  ['/plugins/flickity/flickity.pkgd.js', ['plugins/flickity/flickity.pkgd.js', 'text/javascript; charset=utf-8']],
+  ['/plugins/flickity/COPYING.txt', ['plugins/flickity/COPYING.txt', 'text/plain; charset=utf-8']],
   ['/showcase.js', ['showcase.js', 'text/javascript; charset=utf-8']],
   ['/THIRD-PARTY-NOTICES.md', ['THIRD-PARTY-NOTICES.md', 'text/plain; charset=utf-8']],
   ['/source-lcereborn-live.zip', ['source-lcereborn-live.zip', 'application/zip']],
@@ -197,7 +212,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY, username TEXT NOT NULL COLLATE NOCASE UNIQUE,
       salt TEXT NOT NULL, password_hash TEXT NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0,
-      presence_status TEXT NOT NULL DEFAULT 'launcher', game_activity TEXT NOT NULL DEFAULT ''
+      presence_status TEXT NOT NULL DEFAULT 'launcher', game_activity TEXT NOT NULL DEFAULT '', presence_platform TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS user_cosmetics (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -279,7 +294,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
   const query = (sql, ...params) => db.prepare(sql).get(...params);
   const all = (sql, ...params) => db.prepare(sql).all(...params);
   const run = (sql, ...params) => db.prepare(sql).run(...params);
-  for (const [column, definition] of [['presence_status', "TEXT NOT NULL DEFAULT 'launcher'"], ['game_activity', "TEXT NOT NULL DEFAULT ''"]]) {
+  for (const [column, definition] of [['presence_status', "TEXT NOT NULL DEFAULT 'launcher'"], ['game_activity', "TEXT NOT NULL DEFAULT ''"], ['presence_platform', "TEXT NOT NULL DEFAULT ''"]]) {
     if (!db.prepare('PRAGMA table_info(users)').all().some(item => item.name === column))
       db.exec(`ALTER TABLE users ADD COLUMN ${column} ${definition}`);
   }
@@ -305,19 +320,19 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     const friends = friendIds(userId);
     notifyUsers([userId, ...friends.map(friend => friend.id)], kind);
   };
-  const presenceStates = new Map(all('SELECT id, last_seen, presence_status, game_activity FROM users')
-    .map(user => [Number(user.id), `${user.last_seen >= Date.now() - PRESENCE_MS}:${user.presence_status}:${user.game_activity}`]));
-  const updatePresenceState = (userId, lastSeen, status, activity) => {
+  const presenceStates = new Map(all('SELECT id, last_seen, presence_status, game_activity, presence_platform FROM users')
+    .map(user => [Number(user.id), `${user.last_seen >= Date.now() - PRESENCE_MS}:${user.presence_status}:${user.game_activity}:${user.presence_platform}`]));
+  const updatePresenceState = (userId, lastSeen, status, activity, platform = '') => {
     const current = lastSeen >= Date.now() - PRESENCE_MS;
     const previous = presenceStates.get(userId);
-    const next = `${current}:${status || 'launcher'}:${activity || ''}`;
+    const next = `${current}:${status || 'launcher'}:${activity || ''}:${platform}`;
     presenceStates.set(userId, next);
     if (previous !== undefined && previous !== next) notifyFriendsAndSelf(userId);
   };
   const presenceExpiryTimer = setInterval(() => {
     const now = Date.now();
-    for (const user of all('SELECT id, last_seen, presence_status, game_activity FROM users'))
-      updatePresenceState(Number(user.id), user.last_seen, user.presence_status, user.game_activity);
+    for (const user of all('SELECT id, last_seen, presence_status, game_activity, presence_platform FROM users'))
+      updatePresenceState(Number(user.id), user.last_seen, user.presence_status, user.game_activity, user.presence_platform);
   }, 10000);
   presenceExpiryTimer.unref?.();
 
@@ -379,7 +394,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
   }
   const online = user => user.last_seen >= Date.now() - PRESENCE_MS;
   const presenceInfo = user => ({ online: online(user), presence: online(user) ? user.presence_status : 'offline',
-    activity: online(user) ? user.game_activity : '' });
+    activity: online(user) ? user.game_activity : '', platform: online(user) ? user.presence_platform : '' });
   const areFriends = (a, b) => Boolean(query('SELECT 1 FROM friendships WHERE user_a = ? AND user_b = ?', Math.min(a, b), Math.max(a, b)));
   function canJoin(ownerId, userId, mode) {
     if (ownerId === userId || mode === 'public') return true;
@@ -425,7 +440,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     if (!match) fail(401, 'Bearer token required');
     const hash = tokenHash(match[1]);
     const now = Date.now();
-    const user = query(`SELECT users.id, users.username, users.last_seen FROM sessions
+    const user = query(`SELECT users.id, users.username, users.last_seen, users.presence_status, users.game_activity, users.presence_platform FROM sessions
       JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?`, hash, now);
     if (!user) fail(401, 'Invalid or expired session');
     run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', now + SESSION_MS, hash);
@@ -448,10 +463,15 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         response.setHeader('access-control-allow-methods', 'GET, POST, PUT, DELETE, OPTIONS');
       }
       if (request.method === 'OPTIONS') return respond(response, origin && webOrigins.includes(origin) ? 200 : 403, { ok: Boolean(origin && webOrigins.includes(origin)) });
-      if ((request.method === 'GET' || request.method === 'HEAD') && STATIC_FILES.has(url.pathname)) {
+      const readRequest = request.method === 'GET' || request.method === 'HEAD';
+      if (readRequest && ['/account/', '/authorize/'].includes(url.pathname)) {
+        response.writeHead(308, { location: url.pathname.slice(0, -1) + url.search });
+        return response.end();
+      }
+      if (readRequest && STATIC_FILES.has(url.pathname)) {
         const [file, contentType] = STATIC_FILES.get(url.pathname);
         const data = readFileSync(new URL(`../site/dist/${file}`, import.meta.url));
-        response.writeHead(200, { 'content-type': contentType, 'cache-control': file === 'index.html' ? 'no-cache' : 'public, max-age=3600' });
+        response.writeHead(200, { 'content-type': contentType, 'cache-control': contentType.startsWith('text/html') ? 'no-cache' : 'public, max-age=3600' });
         return response.end(request.method === 'HEAD' ? undefined : data);
       }
       const path = url.pathname.startsWith('/v1/') ? url.pathname.slice(3) : url.pathname;
@@ -546,7 +566,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const token = randomBytes(32).toString('hex');
         run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash(token), user.id, Date.now() + SESSION_MS);
         const lastSeen = Date.now();
-        run("UPDATE users SET last_seen = ?, presence_status = 'launcher', game_activity = '' WHERE id = ?", lastSeen, user.id);
+        run("UPDATE users SET last_seen = ?, presence_status = 'launcher', game_activity = '', presence_platform = '' WHERE id = ?", lastSeen, user.id);
         updatePresenceState(Number(user.id), lastSeen, 'launcher', '');
         return respond(response, 201, { token, expires_at: new Date(Date.now() + SESSION_MS).toISOString(), user: publicUser(user, true) });
       }
@@ -579,7 +599,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
           run('DELETE FROM device_authorizations WHERE device_hash = ?', hash);
           run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash(token), account.id, Date.now() + SESSION_MS);
           const lastSeen = Date.now();
-          run("UPDATE users SET last_seen = ?, presence_status = 'launcher', game_activity = '' WHERE id = ?", lastSeen, account.id);
+          run("UPDATE users SET last_seen = ?, presence_status = 'launcher', game_activity = '', presence_platform = '' WHERE id = ?", lastSeen, account.id);
           db.exec('COMMIT');
           updatePresenceState(Number(account.id), lastSeen, 'launcher', '');
         } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -713,16 +733,17 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const lastSeen = Date.now();
         const body = await readBody(request);
         const status = ['website', 'launcher', 'game', 'minigame'].includes(body.status) ? body.status : 'launcher';
-        if (status === 'website' && user.presence_status !== 'website' && user.last_seen >= lastSeen - 20000)
+        if (status === 'website' && user.presence_status !== 'website' && user.last_seen >= lastSeen - (user.presence_platform === 'wiiu' ? PRESENCE_MS : 20000))
           return respond(response, 200, { ok: true, preserved: true });
         const activities = new Set(['world', 'battle', 'tumble', 'glide', 'build']);
         const activity = typeof body.activity === 'string' && activities.has(body.activity) ? body.activity : '';
-        run('UPDATE users SET last_seen = ?, presence_status = ?, game_activity = ? WHERE id = ?', lastSeen, status, activity, user.id);
-        updatePresenceState(Number(user.id), lastSeen, status, activity);
+        const platform = status !== 'website' && body.platform === 'wiiu' ? 'wiiu' : '';
+        run('UPDATE users SET last_seen = ?, presence_status = ?, game_activity = ?, presence_platform = ? WHERE id = ?', lastSeen, status, activity, platform, user.id);
+        updatePresenceState(Number(user.id), lastSeen, status, activity, platform);
         return respond(response, 200, { ok: true });
       }
       if (route === 'GET /friends') {
-        const friends = all(`SELECT u.id, u.username, u.last_seen, u.presence_status, u.game_activity,
+        const friends = all(`SELECT u.id, u.username, u.last_seen, u.presence_status, u.game_activity, u.presence_platform,
           c.updated_at AS cosmetics_updated_at FROM friendships f JOIN users u
           ON u.id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
           LEFT JOIN user_cosmetics c ON c.user_id = u.id

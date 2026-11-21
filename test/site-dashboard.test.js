@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const html = readFileSync(new URL('../site/dist/index.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../site/dist/account.html', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../site/dist/app.js', import.meta.url), 'utf8');
 const i18n = readFileSync(new URL('../site/dist/i18n.js', import.meta.url), 'utf8');
 

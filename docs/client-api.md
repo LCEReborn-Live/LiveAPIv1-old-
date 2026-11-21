@@ -9,7 +9,7 @@ Base URL: `https://api.lcereborn.xyz/v1`. The legacy `https://api.kerneldev.qzz.
 Use the browser authorization flow so the client never handles the account password:
 
 1. `POST /device/start` with `{}`. The `201` response contains `device_code`, `user_code`, `expires_in` (300 seconds) and `interval` (3 seconds).
-2. Open `https://lcereborn.xyz/authorize` in the system browser and show the `user_code` in the app. The player signs in or creates an account there, compares the code, and approves. The site calls `POST /device/authorize` with `{"user_code":"...","allow":true}` using its own account token. The legacy authorization URL remains available for existing launchers.
+2. Show the `user_code` in the app. The player can enter it at `https://lcereborn.xyz/authorize` on a phone or PC. Launchers with a system browser can open that page with the code in the URL fragment. The player signs in or creates an account and approves. The site calls `POST /device/authorize` with `{"user_code":"...","allow":true}` using its own account token. The legacy authorization URL remains available for existing launchers.
 3. Poll `POST /device/token` with `{"device_code":"..."}` no faster than the returned interval. `202 {"status":"pending"}` means keep waiting. `201` returns `token` and `user`. `403` means denied; `410` means expired. Start a new flow after expiry.
 4. Store the session token in the platform's protected storage. Reuse it on the next launch. `GET /me` validates it. `DELETE /sessions/current` revokes this device; `DELETE /sessions` revokes all devices. An authenticated request extends the session expiry. A `401` means the client must sign in again.
 
@@ -23,6 +23,8 @@ curl -sS -X POST https://api.lcereborn.xyz/v1/device/start \
 ## Presence, friends and live updates
 
 Send `POST /presence` about once per minute while active, for example `{"status":"game","activity":"world"}`. Valid statuses are `website`, `launcher`, `game`, `minigame`; valid activities are `world`, `battle`, `tumble`, `glide`, `build`. Online status expires after 90 seconds without a heartbeat. `GET /me` and each entry in `GET /friends` include `id`, `username`, `online`, `presence` and `activity`. Offline users have `presence: "offline"` and an empty activity.
+
+Wii U clients include `"platform":"wiiu"` in the presence request. `GET /me` and `GET /friends` report the current `platform` for online users. The value is empty for older clients and for offline users. The website displays **Playing on Wii U** for `game` or `minigame` presence on that platform.
 
 | Method and path | Purpose |
 | --- | --- |

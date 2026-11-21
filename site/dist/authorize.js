@@ -1,5 +1,7 @@
 const t = (source, values) => window.SiteI18n.t(source, values);
-const code = location.hash.slice(1).toUpperCase();
+let code = location.hash.slice(1).toUpperCase();
+const codeForm = document.getElementById('device-code-form');
+const codeInput = document.getElementById('device-code-input');
 const message = document.getElementById('message');
 const identity = document.getElementById('identity');
 const login = document.getElementById('login');
@@ -29,7 +31,25 @@ async function api(method, path, body) {
   if (!response.ok) throw new Error(data.error || t('Ошибка запроса'));
   return data;
 }
+codeForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const entered = codeInput.value.trim().toUpperCase();
+  if (!/^[A-F0-9]{12}$/.test(entered)) {
+    message.textContent = t('Enter the 12-character code shown on your device.');
+    return;
+  }
+  code = entered;
+  document.getElementById('code').textContent = code;
+  message.textContent = '';
+  void showAccount();
+});
+
 async function showAccount() {
+  codeForm.hidden = Boolean(code);
+  if (!code) {
+    setIdentity('Enter the 12-character code shown on your device.');
+    return;
+  }
   if (!/^[A-F0-9]{12}$/.test(code)) { setIdentity('Ссылка недействительна.'); return; }
   if (token) {
     try {
@@ -64,7 +84,7 @@ for (const [id, allow] of [['allow', true], ['deny', false]]) document.getElemen
   try {
     await api('POST', '/device/authorize', { user_code: code, allow });
     actions.hidden = true;
-    setIdentity(allow ? 'Доступ разрешён. Вернись в лаунчер.' : 'Доступ отклонён.');
+    setIdentity(allow ? (location.hash ? 'Доступ разрешён. Вернись в лаунчер.' : 'Access allowed. Return to your Wii U.') : 'Доступ отклонён.');
   } catch (error) { message.textContent = error.message; }
 });
 window.addEventListener('lce-language-change', renderAuthorization);

@@ -1,12 +1,23 @@
 lcereborn.xyz, live.lcereborn.xyz, api.lcereborn.xyz, api.kerneldev.qzz.io {
-	@website_files path /assets/* /neo.css /showcase.js /THIRD-PARTY-NOTICES.md /source-lcereborn-live.zip /licenses/*
+	@website_files {
+		method GET HEAD
+		path / /index.htm /account /account/ /authorize /authorize/ /downloads /downloads/ /guide /guide/ /unistore/index.htm /wiki/tutorials/installinganduploadingunistorecontent/index.htm /style.css /neo.css /live-mount.css /live-pages.css /wiki/style.css /img/* /plugins/* /scripts/* /assets/* /favicon.svg /app.js /authorize.js /i18n.js /skinview3d.js /THIRD-PARTY-NOTICES.md /source-lcereborn-live.zip /licenses/*
+	}
 	handle @website_files {
 		root * /opt/lcereborn-live/site/dist
 		header Cache-Control "no-cache"
+		redir /account/ /account?{query} 308
+		redir /authorize/ /authorize?{query} 308
+		rewrite /index.htm /index.html
+		rewrite /account /account.html
+		rewrite /authorize /authorize.html
+		@downloads path /downloads /downloads/
+		rewrite @downloads /unistore/index.htm
+		@guide path /guide /guide/
+		rewrite @guide /wiki/tutorials/installinganduploadingunistorecontent/index.htm
 		file_server
 	}
 	handle {
-		rewrite /account /
 		reverse_proxy 127.0.0.1:8080 {
 			header_up X-Forwarded-For {remote_host}
 		}

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en" data-page="account">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#18191f"><title>Your account · LCEReborn Live</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/neo.css">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/live-mount.css">
+<link rel="stylesheet" href="/live-pages.css">
+<script src="/i18n.js?v=reference-1"></script>
+<script src="/skinview3d.js" defer></script><script src="/app.js" defer></script>
+<script src="/scripts/main/live-menu.js" defer></script>
+<script src="/scripts/main/header.js" defer></script>
+<script src="/scripts/main/vines.js" defer></script></head>
+<body class="mounted-live">
+<svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="icon-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3V10Z"/><path d="M9 20v-7h6v7"/></symbol>
+    <symbol id="icon-friends" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v3"/></symbol>
+    <symbol id="icon-world" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6h14M5 18h14"/></symbol>
+    <symbol id="icon-shirt" viewBox="0 0 24 24"><path d="m8 3-6 4 3 5 3-2v11h8V10l3 2 3-5-6-4c0 4-8 4-8 0Z"/></symbol>
+    <symbol id="icon-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="icon-link" viewBox="0 0 24 24"><path d="m10 14 4-4m-6 7-1 1a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m0 10a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-1 1"/></symbol>
+  <symbol id="icon-trophy" viewBox="0 0 24 24"><path d="M8 3h8v7a4 4 0 0 1-8 0V3Zm8 1h4v3a4 4 0 0 1-4 4M8 4H4v3a4 4 0 0 0 4 4m4 3v6m-5 1h10"/></symbol><symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="icon-github" viewBox="0 0 24 24"><path d="M9 19c-4 1-4-2-6-2m12 5v-4a3.5 3.5 0 0 0-1-3c3 0 6-1 6-5a4 4 0 0 0-1-3 4 4 0 0 0 0-4s-1 0-3 2a11 11 0 0 0-8 0C6 3 5 3 5 3a4 4 0 0 0 0 4 4 4 0 0 0-1 3c0 4 3 5 6 5a3.5 3.5 0 0 0-1 3v4"/></symbol><symbol id="icon-heart" viewBox="0 0 24 24"><path d="M12 20 3 11V5h7l2 3 2-3h7v6Z"/></symbol></svg>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="header mounted-header">
+  <a class="mounted-brand" href="/">LCEReborn <b>Live</b></a>
+  <div id="vines" class="vines" aria-hidden="true"></div>
+  <div class="mounted-header-actions"><div class="language-switch" role="group" aria-label="Language">
+  <button type="button" data-language="en" aria-pressed="true">EN</button><button type="button" data-language="ru" aria-pressed="false">RU</button>
+</div><a class="header-account mounted-button" href="/account"><span>My account</span></a></div>
+</header>
+<div class="dropDownContainer closed">
+  <div class="dropDown"><div id="dropDownContent"></div></div>
+  <div class="dropDownButton" id="dropDownToggle"><img src="/img/gui/arrow.png" width="32" height="16" id="dropDownArrow" alt=""></div>
+</div>
+<main id="main">
+  <section class="dashboard-section wrap" id="dashboard" aria-label="Your account">
+    <a href="/" class="back-home">← <span>Back to home</span></a>
+    <section id="auth-view" class="account-login panel" aria-labelledby="auth-heading">
+      <h1 id="auth-heading" class="mounted-panel-title">Account</h1>
+      <div class="tabs" role="tablist" aria-label="Account action">
+        <button id="tab-login" class="tab active" role="tab" aria-selected="true" type="button">Sign in</button>
+        <button id="tab-register" class="tab" role="tab" aria-selected="false" type="button">Create account</button>
+      </div>
+      <form id="auth-form">
+        <label for="username">Username</label><input id="username" name="username" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" autocomplete="username" required>
+        <label for="password">Password</label><input id="password" name="password" type="password" minlength="10" autocomplete="current-password" required>
+        <button id="auth-submit" class="button button-primary" type="submit">Sign in</button>
+      </form>
+      <p id="auth-message" class="form-message" role="status"></p>
+    </section>
+    <div id="account-view" hidden>
+      <div class="account-head"><div class="account-profile"><div class="avatar-frame"><img id="profile-avatar" class="profile-avatar" alt="Player avatar" hidden><span id="profile-initial" class="profile-initial" aria-hidden="true"></span></div><div><p class="section-kicker">YOUR ACCOUNT</p><h1 id="account-name" translate="no">Player</h1><p>Your friends, your skin, your place in the game.</p></div></div><div class="account-actions"><button id="refresh-data" class="button button-small button-outline" type="button">Refresh</button><button id="logout" class="button button-small button-quiet" type="button">Sign out</button></div></div>
+      <div class="account-workspace">
+      <nav class="account-tabs" aria-label="Account sections"><a href="#friends" data-nav="friends"><svg class="icon"><use href="#icon-friends"/></svg><span>Friends</span><span id="nav-friend-count" class="count-pill" hidden></span></a><a href="#cosmetics" data-nav="cosmetics"><svg class="icon"><use href="#icon-shirt"/></svg><span>Skin and cape</span></a><a href="#leaderboards" data-nav="leaderboards"><svg class="icon"><use href="#icon-trophy"/></svg><span>Leaderboards</span></a></nav>
+      <div class="account-content"><p id="account-message" class="form-message" role="status"></p>
+      <div data-account-pane="friends"><section class="panel friends-panel" id="friends"><div class="panel-title"><div><h3>Friends</h3></div><span id="friend-count" class="count-pill">0</span></div><form id="friend-form" class="inline-form"><input id="friend-name" aria-label="Friend's username" aria-autocomplete="list" aria-controls="friend-suggestions" aria-expanded="false" placeholder="Add a friend by username" autocomplete="off" required><button type="submit" class="button button-primary button-small"><svg class="icon"><use href="#icon-plus"/></svg><span>Add</span></button></form><div id="friend-suggestions" class="friend-suggestions" role="listbox" aria-label="Player suggestions" hidden></div><div id="friends-list" class="item-list friend-grid"></div></section><div class="activity-grid"><section class="panel requests-panel" id="requests"><div class="panel-title"><div><h3>Requests</h3></div><svg class="icon"><use href="#icon-mail"/></svg></div><div id="requests-list" class="item-list"></div></section><section class="panel notification-panel" id="notifications"><div class="panel-title"><div><p id="notifications-kicker" class="section-kicker">NEW ACTIVITY</p><h3 id="notifications-title">Notifications</h3></div><span id="notification-count" class="count-pill">0</span></div><p id="notifications-description" class="panel-description">Game invitations and friend requests.</p><div id="notifications-list" class="item-list"></div></section></div></div>
+      <div data-account-pane="cosmetics" hidden><section class="cosmetics-panel" id="cosmetics"><div class="skin-preview-wrap"><canvas id="skin-preview" aria-label="3D skin preview"></canvas><span id="skin-preview-empty">Upload a skin to preview it</span><span class="preview-caption">YOUR CHARACTER</span></div><div class="cosmetics-copy"><span class="account-overline">A LITTLE MORE YOU</span><h3>Skin and cape</h3><p>Upload a PNG, rotate your character, and preview your cape.</p><div class="cosmetics-actions"><label class="skin-file-button" for="skin-file">Choose skin</label><input id="skin-file" type="file" accept="image/png,.png"><label class="skin-file-button secondary" for="cape-file">Choose cape</label><input id="cape-file" type="file" accept="image/png,.png"><button id="skin-remove" type="button" class="skin-remove">Reset skin</button><button id="cape-remove" type="button" class="skin-remove">Remove cape</button></div><p class="cosmetics-hint">Skin: 64×64 PNG. Cape: 64×32 PNG. Up to 512 KB each.</p><p id="cosmetics-message" class="form-message" role="status"></p></div></section></div>
+      <div data-account-pane="leaderboards" hidden><section class="panel leaderboard-panel" id="leaderboards"><div class="panel-title"><div><p id="leaderboard-kicker" class="section-kicker">PLAYER STATS</p><h3 id="leaderboard-title">Leaderboards</h3></div><span id="leaderboard-count" class="count-pill">0</span></div><div class="leaderboard-controls"><label><span id="leaderboard-board-label">Board</span><select id="leaderboard-board" aria-label="Statistics category"><option value="traveling">Travel</option><option value="mining">Mining</option><option value="farming">Farming</option><option value="kills">Combat</option></select></label><label><span id="leaderboard-filter-label">Show</span><select id="leaderboard-filter" aria-label="Leaderboard filter"><option value="mine">My score</option><option value="friends">Friends</option><option value="overall">Overall</option></select></label></div><div id="leaderboard-list" class="item-list"></div><p id="leaderboard-message" class="leaderboard-message" role="status"></p></section></div>
+      </div></div>
+    </div>
+  </section>
+</main>
+<footer class="mounted-footer"><a href="/">LCEReborn Live</a><a href="/downloads/">Downloads</a><a href="/guide/">Wii U guide</a>
+  <span class="service-indicator"><i></i><span id="service-state">Connecting…</span></span><span id="online-users" hidden></span>
+</footer><dialog id="join-dialog" class="join-dialog" aria-labelledby="join-title">
+    <button id="join-close" class="join-close" type="button" aria-label="Close">×</button>
+    <p class="section-kicker">LET'S PLAY</p><h2 id="join-title">Continue in the launcher.</h2>
+    <p>Your browser may ask to open LCEReborn Live. Sign in there to join your friend's world.</p>
+    <div class="join-dialog-actions"><a id="join-open-launcher" class="button button-primary">Open launcher</a><a class="button button-outline" href="https://github.com/LCEReborn-Live/LCEReborn/releases/latest" target="_blank" rel="noopener noreferrer">Get the launcher</a></div>
+    <p class="join-help">Requires launcher 1.1.2 or later.</p>
+    <p class="join-help" id="join-portable-help">Using a portable copy? Open Profiles in the updated launcher and enable browser joins.</p>
+    <p class="join-help">Already playing? Return to the game's main menu to join.</p>
+  </dialog>
+</body>
+</html>

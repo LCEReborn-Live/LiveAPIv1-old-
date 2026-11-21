@@ -24,7 +24,12 @@ test('accounts, sessions, friends and server listings', async () => {
     assert.equal(homepage.status, 200);
     assert.match(await homepage.text(), /LCEReborn Live/);
     assert.equal((await fetch(base + '/', { method: 'HEAD' })).status, 200);
-    assert.equal((await fetch(base + '/account')).status, 200);
+    const accountPage = await fetch(base + '/account');
+    assert.equal(accountPage.status, 200);
+    assert.match(await accountPage.text(), /id="auth-form"/);
+    assert.match(await (await fetch(base + '/downloads/')).text(), /PC launcher/);
+    assert.match(await (await fetch(base + '/guide/')).text(), /Connect your Wii U/);
+    assert.match(await (await fetch(base + '/plugins/template/news.html')).text(), /id="news-release-list"/);
     const preflight = await fetch(base + '/v1/sessions', { method: 'OPTIONS', headers: { origin: 'https://live.example.test', 'access-control-request-method': 'POST' } });
     assert.equal(preflight.status, 200);
     assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://live.example.test');
@@ -61,6 +66,13 @@ test('accounts, sessions, friends and server listings', async () => {
     assert.equal((await call('POST', '/friends/requests', { username: 'Bob' }, alice)).status, 201);
     assert.equal((await call('POST', `/friends/requests/${incoming[0].id}/accept`, undefined, bob)).status, 200);
     assert.equal((await call('GET', '/friends', undefined, alice)).data.friends[0].username, 'Bob');
+    assert.equal((await call('POST', '/presence', { status: 'game', activity: 'world', platform: 'wiiu' }, bob)).status, 200);
+    assert.equal((await call('POST', '/presence', { status: 'website' }, bob)).data.preserved, true);
+    const wiiuFriend = (await call('GET', '/friends', undefined, alice)).data.friends[0];
+    assert.deepEqual([wiiuFriend.presence, wiiuFriend.platform], ['game', 'wiiu']);
+    assert.equal((await call('GET', '/me', undefined, bob)).data.platform, 'wiiu');
+    assert.equal((await call('POST', '/presence', { status: 'launcher', platform: 'wiiu' }, bob)).status, 200);
+    assert.equal((await call('GET', '/friends', undefined, alice)).data.friends[0].presence, 'launcher');
     assert.equal((await call('DELETE', `/friends/${sent[0].id}`, undefined, alice)).status, 200);
     assert.equal((await call('GET', '/friends', undefined, bob)).data.friends.length, 0);
     assert.equal((await call('PUT', '/servers/mine', { name: 'World', address: '127.0.0.1', port: 25570 }, alice)).status, 200);

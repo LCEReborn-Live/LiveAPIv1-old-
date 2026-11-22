@@ -61,8 +61,10 @@ test('relay passes unmodified TCP bytes between a joining player and a local gam
     joinPlayer.write(Buffer.from([42, 0, 255]));
     const [fallbackReply] = await once(joinPlayer, 'data');
     assert.deepEqual(fallbackReply, Buffer.from([42, 0, 255]));
-    const removed = await fetch(base + `/v1/relay/rooms/${room.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${token}` } });
+    const removed = await fetch(base + `/v1/wiiu/relay/rooms/${room.id}/remove`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
     assert.equal(removed.status, 200);
+    const afterRemoval = await fetch(base + '/v1/servers', { headers: { authorization: `Bearer ${token}` } });
+    assert.equal((await afterRemoval.json()).servers[0].relay, null);
   } finally {
     if (player) player.destroy();
     if (joinPlayer) joinPlayer.destroy();

@@ -489,7 +489,9 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       // the same authenticated handlers as the desktop methods.
       if (request.method === 'POST') {
         const removal = /^\/wiiu(\/friends\/requests\/(?:sent\/)?\d+|\/game-invites\/\d+)\/remove$/.exec(path);
+        const relayRemoval = /^\/wiiu(\/relay\/rooms\/[a-f0-9]{24})\/remove$/.exec(path);
         if (removal) route = `DELETE ${removal[1]}`;
+        else if (relayRemoval) route = `DELETE ${relayRemoval[1]}`;
         else if (path === '/wiiu/me/achievements') route = 'PUT /me/achievements';
       }
       if (route === 'POST /internal/relay/authorize') {

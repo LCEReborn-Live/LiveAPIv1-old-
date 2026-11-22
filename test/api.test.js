@@ -89,6 +89,10 @@ test('accounts, sessions, friends and server listings', async () => {
     assert.equal((await call('GET', '/me', undefined, bob)).data.platform, 'wiiu');
     assert.equal((await call('POST', '/presence', { status: 'launcher', platform: 'wiiu' }, bob)).status, 200);
     assert.equal((await call('GET', '/friends', undefined, alice)).data.friends[0].presence, 'launcher');
+    assert.equal((await call('POST', '/presence', { status: 'minigame', activity: 'battle', platform: 'switch' }, bob)).status, 200);
+    assert.equal((await call('POST', '/presence', { status: 'website' }, bob)).data.preserved, true);
+    const switchFriend = (await call('GET', '/friends', undefined, alice)).data.friends[0];
+    assert.deepEqual([switchFriend.presence, switchFriend.activity, switchFriend.platform], ['minigame', 'battle', 'switch']);
     assert.equal((await call('DELETE', `/friends/${sent[0].id}`, undefined, alice)).status, 200);
     assert.equal((await call('GET', achievementProfile, undefined, bob)).status, 200);
     assert.equal((await call('GET', achievementProfile)).status, 401);

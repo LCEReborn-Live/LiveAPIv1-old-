@@ -137,6 +137,8 @@
     'Разрешить доступ?': 'Allow access?', 'Сравни код с кодом в лаунчере. Разрешай вход только если сам его открыл.': 'Compare this code with the one in your launcher. Only allow access if you started this sign-in.',
     'Играет на Wii U': 'Playing on Wii U',
     'В сети на Wii U': 'Online on Wii U',
+    'Играет на Nintendo Switch': 'Playing on Nintendo Switch',
+    'В сети на Nintendo Switch': 'Online on Nintendo Switch',
     'Код на твоём устройстве': 'Code shown on your device',
     'Введи 12-значный код с твоего устройства.': 'Enter the 12-character code shown on your device.',
     'Доступ разрешён. Вернись к Wii U.': 'Access allowed. Return to your Wii U.',

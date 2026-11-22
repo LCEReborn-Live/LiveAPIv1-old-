@@ -290,6 +290,9 @@ function friendPresence(friend) {
   if (friend.platform === 'wiiu')
     return friend.presence === 'game' || friend.presence === 'minigame'
       ? t('Играет на Wii U') : t('В сети на Wii U');
+  if (friend.platform === 'switch')
+    return friend.presence === 'game' || friend.presence === 'minigame'
+      ? t('Играет на Nintendo Switch') : t('В сети на Nintendo Switch');
   if (friend.presence === 'minigame' && activities[friend.activity]) return t('В сети | В игре: {activity}', { activity: activities[friend.activity] });
   if (friend.presence === 'game') return t('В сети | В игре');
   if (friend.presence === 'website') return t('В сети | На сайте');

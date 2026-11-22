@@ -783,11 +783,12 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const lastSeen = Date.now();
         const body = await readBody(request);
         const status = ['website', 'launcher', 'game', 'minigame'].includes(body.status) ? body.status : 'launcher';
-        if (status === 'website' && user.presence_status !== 'website' && user.last_seen >= lastSeen - (user.presence_platform === 'wiiu' ? PRESENCE_MS : 20000))
+        const consolePresence = user.presence_platform === 'wiiu' || user.presence_platform === 'switch';
+        if (status === 'website' && user.presence_status !== 'website' && user.last_seen >= lastSeen - (consolePresence ? PRESENCE_MS : 20000))
           return respond(response, 200, { ok: true, preserved: true });
         const activities = new Set(['world', 'battle', 'tumble', 'glide', 'build']);
         const activity = typeof body.activity === 'string' && activities.has(body.activity) ? body.activity : '';
-        const platform = status !== 'website' && body.platform === 'wiiu' ? 'wiiu' : '';
+        const platform = status !== 'website' && (body.platform === 'wiiu' || body.platform === 'switch') ? body.platform : '';
         run('UPDATE users SET last_seen = ?, presence_status = ?, game_activity = ?, presence_platform = ? WHERE id = ?', lastSeen, status, activity, platform, user.id);
         updatePresenceState(Number(user.id), lastSeen, status, activity, platform);
         return respond(response, 200, { ok: true });

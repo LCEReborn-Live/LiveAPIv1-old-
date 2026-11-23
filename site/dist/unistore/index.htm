@@ -6,154 +6,82 @@
   <meta name="description" content="LCEReborn Live connects friends, worlds and mini-games across Legacy Console Edition.">
   <link href="../style.css" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="../plugins/flickity/flickity.css" media="screen">
-  <script src="../plugins/flickity/flickity.pkgd.js"></script>
-  <title>Downloads • LCEReborn Live</title>
+  <title>Downloads &bull; LCEReborn Live</title>
+  <link rel="stylesheet" href="/live-mount.css">
   <style>
     .header {
       overflow: visible;
     }
     #vines {
       position: absolute;
-      top: 0;
-      left: 0;
+      inset: 0 auto auto 0;
       height: 100%;
       pointer-events: none;
     }
-    body {
-        background-color: #224368;
-    }
     .unistoreHeader {
-        width: 100%;
-        height: 200px;
-        position: absolute;
-        top: 3.5em;
-        background: linear-gradient(rgba(2, 17, 25, 0.9), rgba(2, 56, 83, 0.7)), url(../img/bg/chiseled_quartz_block_top.png);
-        background-size: 32px;
-        image-rendering: pixelated;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.5));
-    }
-    .gallery {
-        height: 175px;
-        overflow: hidden;
-        margin-top: 275px;
-    }
-    .flickity-page-dots {
-        position: relative;
-        bottom: -10px !important;
-    }
-    /* wyndchyme was here. Please don't ask. */
-    .responsive-columns {
-       display: flex;
-        gap: 20px;
-        font-family: 'Minecraft Regular';
-        font-size: 14pt;
-        margin-left: 15px;
-        margin-right: 15px;
-        margin-bottom: 30px;
-    }
-    .columnHeader {
-      font-size: 16pt;
-      background-color: rgba(255, 255, 255, 0.2);
+      position: absolute;
+      top: 56px;
       width: 100%;
-      padding-bottom: 4px;
-      color: rgb(213, 245, 255);
+      height: 200px;
+      display: flex;
+      align-items: center;
+      background: linear-gradient(rgba(2, 17, 25, 0.9), rgba(2, 56, 83, 0.7)), url('/img/bg/chiseled_quartz_block_top.png');
+      background-size: 32px;
+      image-rendering: pixelated;
+      filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.5));
     }
-    .column {
-      flex: 1;
-      padding: 1rem;
-      background-color: rgba(0, 0, 0, 0.5);
-      color: white;
-      line-height: 1.5;
-      text-indent: 1em;
+    .live-downloads {
+      box-sizing: border-box;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      max-width: 1000px;
+      font: 16px/1.55 'Minecraft Regular', monospace;
+    }
+    .live-downloads .column {
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
       box-shadow: 0 3px 5px rgba(0, 0, 0, 0.5);
     }
-    .column a {
-      text-decoration: none;
-      color: skyblue;
+    .live-downloads .columnHeader {
+      margin: 0;
+      padding: 6px 10px;
+      color: #d5f5ff;
+      font: inherit;
+      font-size: 18px;
     }
-    .column a:hover {
-      color: rgb(66, 186, 233);
+    .live-downloads .column p {
+      margin: 12px 0 16px;
     }
-    @media (max-width: 610px) {
-      .responsive-columns {
-        flex-direction: column;
-      }
+    .download-actions {
+      display: grid;
+      gap: 8px;
+      margin-top: auto;
     }
-    .linkButton {
-      background-color: rgba(255, 255, 255, 0.2);
-      padding-top: 5px;
-      padding-bottom: 5px;
-      padding-left: 7px;
-      padding-right: 10px;
-      transition: 0.15s;
-      display: flex;
-      width: fit-content;
-      border-radius: 5px;
-      color: rgb(213, 245, 255);
-      box-shadow: 0 3px 2px rgba(0, 0, 0, 0.5);
-    }
-    .linkButton:hover {
-      background-color: rgba(255, 255, 255, 0.35);
-      cursor: pointer;
-      box-shadow: 0 2px 2px rgba(255, 255, 255, 0.5);
-    }
-    .linkButton img {
-      width: 20px;
-      height: 20px;
-      align-self: center;
-      justify-self: center;
-      margin-right: -8px;
-      margin-left: 3px;
-    }
-    .featuredWorlds {
-      color: white;
-      width: calc(100% - 30px);
-      text-align: center;
-      font-family: 'Minecraft Regular';
-      font-size: 17pt;
-      background-color: rgba(255, 255, 255, 0.35);
-      padding-top: 5px;
-      padding-bottom: 5px;
-      position: relative;
-      height: 265px;
-      left: 15px;
-      margin-bottom: 30px
-    }
-    .flickity-button {
-      transform: translateY(-45px);
-    }
-    @media (max-width: 414px) {
-      #unistoreLogo {
-        min-width: 0px !important;
-        width: 300px !important;
-      }
-    }
-    .gallery-cell {
-      border: 2px solid white;
-    }
-    .featuredHeader {
-      position: relative;
-      top: -5px;
-      width: 100%;
-      background-color: rgba(255, 255, 255, 0.35);
-      padding: 8px 0 10px 0;
-      box-shadow: 0 4px 2px rgba(0, 0, 0, 0.2);
-      display: flex;
+    .download-actions .linkButton {
       justify-content: center;
-      align-items: center;
-      gap: 10px;
+      min-height: 44px;
+      margin: 0;
+      padding: 6px 10px;
+      text-align: center;
+      text-decoration: none;
     }
-    #slideshow1 .flickity-button {
-      transform: translateY(-35px);
+    .download-actions .linkButton:hover,
+    .download-actions .linkButton:focus-visible {
+      color: #fff475;
     }
-
-
+    .download-actions .linkButton:focus-visible {
+      outline: 2px solid #fff475;
+      outline-offset: 2px;
+    }
+    @media (max-width: 780px) {
+      .live-downloads {
+        grid-template-columns: minmax(0, 1fr);
+        max-width: 460px;
+      }
+    }
   </style>
-  <link rel="stylesheet" href="/live-mount.css">
 </head>
 <body>
 <header class="header mounted-header">
@@ -165,20 +93,39 @@
   <div class="dropDown"><div id="dropDownContent"></div></div>
   <div class="dropDownButton" id="dropDownToggle"><img src="/img/gui/arrow.png" width="32" height="16" id="dropDownArrow" alt=""></div>
 </div>
-    <div class="unistoreHeader"><div class="live-store-banner">LCEReborn Live downloads</div></div>
-    <div class="responsive-columns live-downloads">
-      <div class="column"><div class="columnHeader">PC launcher</div><p>Windows installer, portable archive and Linux AppImage.</p><p><a class="linkButton" href="https://github.com/LCEReborn-Live/LCEReborn/releases/latest">Download LCEReborn Live</a></p></div>
-      <div class="column">
-        <div class="columnHeader">Wii U (Experimental)</div>
-        <p>Experimental RPX for Cemu and Wii U with Aroma. Setup requires your own decrypted game and Update 688 dumps.</p>
-        <p><a id="wiiu-download" class="linkButton" href="https://github.com/LCEReborn-Live/LCEReborn/releases/tag/v1.2.6#assets">Wii U release</a></p>
-        <p><a class="linkButton" href="/guide/">Read the guide</a> <a class="linkButton" href="/authorize">Enter code</a></p>
-      </div>
-    </div>
+    <div class="unistoreHeader"><h1 class="live-store-banner">LCEReborn Live downloads</h1></div>
+    <main class="live-downloads">
+      <section class="column">
+        <h2 class="columnHeader">PC launcher</h2>
+        <p>Windows installer, Linux AppImage, portable builds and dedicated servers.</p>
+        <div class="download-actions">
+          <a class="linkButton" href="https://github.com/LCEReborn-Live/LCEReborn/releases/download/v1.2.7/LCEReborn-Live-Installer-1.2.7.exe">Windows installer</a>
+          <a class="linkButton" href="https://github.com/LCEReborn-Live/LCEReborn/releases/download/v1.2.7/LCEReborn-Live-Linux-1.2.7.AppImage">Linux AppImage</a>
+          <a class="linkButton" href="https://github.com/LCEReborn-Live/LCEReborn/releases/tag/v1.2.7#assets">Portable and server files</a>
+        </div>
+      </section>
+      <section class="column">
+        <h2 class="columnHeader">Wii U (Beta)</h2>
+        <p>Full WUHB for Aroma and Cemu. Includes the game resources and Update 688.</p>
+        <div class="download-actions">
+          <a class="linkButton" href="https://github.com/LCEReborn-Live/LCEReborn/releases/download/v1.2.7/LCEReborn-WiiU-Full-Beta-v1.2.7.wuhb">Download Wii U WUHB</a>
+          <a class="linkButton" href="https://github.com/LCEReborn-Live/LCEReborn/blob/v1.2.7/docs/building.md">Wii U setup guide</a>
+          <a class="linkButton" href="/authorize">Enter code</a>
+        </div>
+      </section>
+      <section class="column" id="switch-download">
+        <h2 class="columnHeader">Nintendo Switch (Beta)</h2>
+        <p>Full Homebrew NRO for Nintendo Switch. Includes the game resources and Update 688.</p>
+        <div class="download-actions">
+          <a class="linkButton" href="https://github.com/LCEReborn-Live/LCEReborn/releases/download/v1.2.7/LCEReborn-Full.nro">Download Switch NRO</a>
+          <a class="linkButton" href="https://github.com/LCEReborn-Live/LCEReborn/blob/v1.2.7/docs/switch-building.md#try-a-build">Switch setup guide</a>
+          <a class="linkButton" href="/authorize">Enter code</a>
+        </div>
+      </section>
+    </main>
     <script src="/scripts/main/live-menu.js"></script>
-    <script src="/scripts/main/wiiu-download.js" defer></script>
-    <script src="../scripts/main/vines.js"></script>
-    <script src="../scripts/main/header.js"></script>
+    <script src="/scripts/main/vines.js"></script>
+    <script src="/scripts/main/header.js"></script>
 
   </body>
   </html>

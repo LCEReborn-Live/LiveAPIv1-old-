@@ -5,10 +5,10 @@
   <meta name="referrer" content="no-referrer"><title>Launcher sign-in — LCE Live</title>
   <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">
   <meta name="theme-color" content="#202025">
-  <link rel="stylesheet" href="/neo.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/live-mount.css"><link rel="stylesheet" href="/live-pages.css"><script src="/i18n.js?v=community-1"></script><script defer src="/authorize.js?v=4"></script>
+  <link rel="stylesheet" href="/neo.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/live-mount.css"><link rel="stylesheet" href="/live-pages.css"><script src="/i18n.js?v=account-switch-20261129"></script><script defer src="/authorize.js?v=account-switch-20261129"></script>
 <script src="/scripts/main/live-menu.js" defer></script>
 <script src="/scripts/main/header.js" defer></script>
-<script src="/scripts/main/vines.js" defer></script></head>
+<script src="/scripts/main/vines.js" defer></script><style>.authorization-main #actions{flex-wrap:wrap}.authorization-main #actions>p{flex-basis:100%;margin:7px 0 0}.authorization-main #switch-account{width:100%;white-space:normal}</style></head>
 <body class="mounted-live authorization-page">
   <header class="header mounted-header">
   <a class="mounted-brand" href="/">LCEReborn <b>Live</b></a>
@@ -26,7 +26,7 @@
     <h1>Connect your device</h1>
     <p>Only allow access if you started this sign-in.</p>
     <div class="panel">
-      <h2 class="mounted-panel-title">Wii U sign-in</h2>
+      <h2 class="mounted-panel-title">Wii U and Nintendo Switch sign-in</h2>
       <form id="device-code-form" hidden>
         <label for="device-code-input">Code shown on your device</label>
         <input id="device-code-input" required minlength="12" maxlength="12" pattern="[A-Fa-f0-9]{12}" autocomplete="off" spellcheck="false" autocapitalize="characters">
@@ -39,10 +39,10 @@
         <button id="login-submit" class="button button-primary" style="margin-top:16px" type="submit">Sign in</button>
         <p><button id="auth-switch" class="button button-outline" type="button">No account? Create one!</button></p>
       </form>
-      <div id="actions" hidden><button id="allow" class="button button-primary" type="button">Allow</button> <button id="deny" class="button button-outline" type="button">Deny</button></div>
+      <div id="actions" hidden><button id="allow" class="button button-primary" type="button">Allow</button> <button id="deny" class="button button-outline" type="button">Deny</button><p><button id="switch-account" class="button button-outline" type="button">Sign in with another account</button></p></div>
       <p id="message" class="form-message" role="status"></p>
     </div>
   </main>
-<footer class="mounted-footer"><a href="/">LCEReborn Live</a><a href="/guide/">Wii U guide</a></footer>
+<footer class="mounted-footer"><a href="/">LCEReborn Live</a><a href="/guide/">Console guide</a></footer>
 </body>
 </html>

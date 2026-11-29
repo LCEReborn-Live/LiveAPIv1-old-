@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 for (const manual of [false, true]) test(`authorization accepts a ${manual ? 'typed' : 'linked'} code`, async () => {
-  const ids = ['device-code-form', 'device-code-input', 'message', 'identity', 'login', 'actions', 'code', 'username', 'password', 'login-submit', 'auth-switch', 'allow', 'deny'];
+  const ids = ['device-code-form', 'device-code-input', 'message', 'identity', 'login', 'actions', 'code', 'username', 'password', 'login-submit', 'auth-switch', 'switch-account', 'allow', 'deny'];
   const elements = Object.fromEntries(ids.map(id => [id, { hidden: false, value: '', textContent: '', addEventListener(_type, fn) { this.handler = fn; } }]));
   const calls = [];
   const sessionStorage = { getItem: () => '', setItem: () => {} };
@@ -52,6 +52,6 @@ for (const manual of [false, true]) test(`authorization accepts a ${manual ? 'ty
   assert.equal(payload.user_code, 'A1B2C3D4E5F6');
   assert.equal(payload.allow, true);
   context.window.SiteI18n.setLanguage('ru');
-  assert.equal(elements.identity.textContent, manual ? 'Доступ разрешён. Вернись к Wii U.' : 'Доступ разрешён. Вернись в лаунчер.');
+  assert.equal(elements.identity.textContent, manual ? 'Доступ разрешён. Вернись к консоли.' : 'Доступ разрешён. Вернись в лаунчер.');
   assert.equal(elements.actions.hidden, true);
 });

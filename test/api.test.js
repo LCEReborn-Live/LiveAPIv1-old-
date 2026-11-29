@@ -69,6 +69,30 @@ test('accounts, sessions, friends and server listings', async () => {
     assert.equal((await call('POST', '/friends/requests', { username: 'Bob' }, alice)).status, 201);
     assert.equal((await call('POST', `/friends/requests/${incoming[0].id}/accept`, undefined, bob)).status, 200);
     assert.equal((await call('GET', '/friends', undefined, alice)).data.friends[0].username, 'Bob');
+    const pngHead = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAMElEQVR4nO3OIQEAAAgDMGJg6d/mhSAGZmJ+len9VAICAgICAgICAgICAgICAnkOHG6rKHnTj5I2AAAAAElFTkSuQmCC', 'base64');
+    const avatarUrl = `/v1/users/${deviceSession.data.user.id}/avatar`;
+    const uploadAvatar = body => fetch(base + '/v1/me/avatar', {
+      method: 'PUT', headers: { 'content-type': 'image/png', authorization: `Bearer ${alice}` }, body
+    });
+    assert.equal((await uploadAvatar(pngHead.subarray(0, 24))).status, 400);
+    assert.equal((await uploadAvatar(pngHead)).status, 200);
+    assert.equal((await fetch(base + avatarUrl)).status, 401);
+    const fromFriend = await fetch(base + avatarUrl, { headers: { authorization: `Bearer ${bob}` } });
+    assert.equal(fromFriend.status, 200);
+    assert.deepEqual(Buffer.from(await fromFriend.arrayBuffer()), pngHead);
+    const friendAvatar = (await call('GET', '/friends', undefined, bob)).data.friends[0];
+    assert.ok(friendAvatar.avatar_updated_at > 0);
+    assert.equal((await uploadAvatar(pngHead)).status, 200);
+    assert.equal((await call('GET', '/friends', undefined, bob)).data.friends[0].avatar_updated_at, friendAvatar.avatar_updated_at);
+    const newestHead = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAMUlEQVR4nO3OIQEAAAgDMDK8fyUCkAZiYCbmV+nZTyUgICAgICAgICAgICAgIJDnwAFLY9yXRnYC/QAAAABJRU5ErkJggg==', 'base64');
+    assert.equal((await uploadAvatar(newestHead)).status, 200);
+    assert.ok((await call('GET', '/friends', undefined, bob)).data.friends[0].avatar_updated_at > friendAvatar.avatar_updated_at);
+    const newestFromFriend = await fetch(base + avatarUrl, { headers: { authorization: `Bearer ${bob}` } });
+    assert.equal(newestFromFriend.status, 200);
+    assert.deepEqual(Buffer.from(await newestFromFriend.arrayBuffer()), newestHead);
+    assert.equal((await call('DELETE', '/me/avatar', undefined, alice)).status, 200);
+    assert.equal((await call('GET', avatarUrl, undefined, bob)).status, 404);
+    assert.equal((await call('GET', '/friends', undefined, bob)).data.friends[0].avatar_updated_at, 0);
     const achievements = { catalog: 'lce-wiiu-v1', unlocked: [1, 96] };
     assert.equal((await call('POST', '/v1/wiiu/me/achievements', achievements)).status, 401);
     assert.equal((await call('PUT', '/v1/me/achievements', achievements, alice)).status, 200);

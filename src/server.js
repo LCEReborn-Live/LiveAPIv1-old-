@@ -221,6 +221,10 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       skin_png BLOB, cape_png BLOB, updated_at INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS user_pack_avatars (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      png BLOB NOT NULL, updated_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL
@@ -733,6 +737,34 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         return respond(response, 200, { ok: true });
       }
       if (route === 'GET /me') return respond(response, 200, { ...publicUser(user, online(user)), ...presenceInfo(user) });
+      if (route === 'PUT /me/avatar') {
+        if (request.headers['content-type'] !== 'image/png') fail(415, 'Use a PNG image');
+        const png = await readBinary(request, 8192);
+        if (png.length < 33 || png.toString('hex', 0, 8) !== '89504e470d0a1a0a'
+            || png.readUInt32BE(8) !== 13 || png.toString('ascii', 12, 16) !== 'IHDR'
+            || png.readUInt32BE(16) !== 32 || png.readUInt32BE(20) !== 32) fail(400, 'Avatar must be a 32x32 PNG');
+        const changed = run(`INSERT INTO user_pack_avatars VALUES (?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET png = excluded.png,
+          updated_at = MAX(excluded.updated_at, user_pack_avatars.updated_at + 1)
+          WHERE user_pack_avatars.png != excluded.png`, user.id, png, Date.now()).changes;
+        if (changed) notifyUsers(friendIds(user.id).map(friend => friend.id));
+        return respond(response, 200, { ok: true });
+      }
+      if (route === 'DELETE /me/avatar') {
+        if (run('DELETE FROM user_pack_avatars WHERE user_id = ?', user.id).changes)
+          notifyUsers(friendIds(user.id).map(friend => friend.id));
+        return respond(response, 200, { ok: true });
+      }
+      const packAvatar = /^GET \/users\/(\d+)\/avatar$/.exec(route);
+      if (packAvatar) {
+        const id = routeId(packAvatar[1]);
+        if (id !== user.id && !areFriends(user.id, id)) fail(404, 'Avatar not found');
+        const avatar = query('SELECT png FROM user_pack_avatars WHERE user_id = ?', id);
+        if (!avatar) fail(404, 'Avatar not found');
+        response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff' });
+        return response.end(avatar.png);
+      }
       if (route === 'GET /me/cosmetics') {
         const item = query('SELECT skin_png, cape_png, updated_at FROM user_cosmetics WHERE user_id = ?', user.id);
         return respond(response, 200, {
@@ -794,12 +826,15 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       }
       if (route === 'GET /friends') {
         const friends = all(`SELECT u.id, u.username, u.last_seen, u.presence_status, u.game_activity, u.presence_platform,
-          c.updated_at AS cosmetics_updated_at FROM friendships f JOIN users u
+          c.updated_at AS cosmetics_updated_at,
+          a.updated_at AS avatar_updated_at FROM friendships f JOIN users u
           ON u.id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
           LEFT JOIN user_cosmetics c ON c.user_id = u.id
+          LEFT JOIN user_pack_avatars a ON a.user_id = u.id
           WHERE f.user_a = ? OR f.user_b = ? ORDER BY u.username`, user.id, user.id, user.id);
         return respond(response, 200, { friends: friends.map(friend => ({
-          ...publicUser(friend, online(friend)), ...presenceInfo(friend), cosmetics_updated_at: friend.cosmetics_updated_at || 0
+          ...publicUser(friend, online(friend)), ...presenceInfo(friend),
+          cosmetics_updated_at: friend.cosmetics_updated_at || 0, avatar_updated_at: friend.avatar_updated_at || 0
         })) });
       }
       if (route === 'GET /users/search') {

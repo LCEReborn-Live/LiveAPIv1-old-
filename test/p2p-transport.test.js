@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { once } from 'node:events';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +24,25 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const close = server => new Promise(resolve => server.close(resolve));
 
+async function listenHttp(server) {
+  // On Windows port zero can select a port blocked by fetch.
+  for (let attempt = 0; attempt < 10; ++attempt) {
+    try {
+      await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(randomInt(49152, 65536), '127.0.0.1', () => {
+          server.off('error', reject);
+          resolve();
+        });
+      });
+      return;
+    } catch (error) {
+      if (error.code !== 'EADDRINUSE') throw error;
+    }
+  }
+  throw new Error('No loopback HTTP port available for the fixture');
+}
+
 async function eventually(check, timeout = 5000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) { const result = await check(); if (result) return result; await delay(25); }
@@ -43,7 +62,7 @@ async function fixture({ relay = true, direct = false, peerFactory = nativeFacto
     networkAdminToken: 'monitoring-test-token-'.repeat(3), p2p: { iceServers: [] },
     ...(relay ? { relay: { bind: '127.0.0.1', publicHost: '127.0.0.1', controlPort: 0, firstPort: 0, lastPort: 0 } } : {})
   });
-  await listen(api);
+  await listenHttp(api);
   const apiUrl = `http://127.0.0.1:${api.address().port}`;
   async function account(username) {
     const body = JSON.stringify({ username, password: 'a safe test password' });

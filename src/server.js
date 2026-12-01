@@ -13,6 +13,7 @@ import { P2PSignaling, p2pFields, p2pCursor, p2pWait } from './p2p-signaling.js'
 import { NetworkStatus } from './network-status.js';
 
 const SESSION_MS = 365 * 24 * 60 * 60 * 1000;
+const SESSION_RENEW_INTERVAL_MS = 5 * 60 * 1000;
 const PRESENCE_MS = 90 * 1000;
 const LISTING_MS = 5 * 60 * 1000;
 const MAX_BODY = 16 * 1024;
@@ -194,6 +195,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     achievements: [configuredLimit('LIVE_RATE_ACHIEVEMENTS_IP', 120), configuredLimit('LIVE_RATE_ACHIEVEMENTS_ACCOUNT', 30)],
     tickets: [configuredLimit('LIVE_RATE_TICKETS_IP', 180), configuredLimit('LIVE_RATE_TICKETS_ACCOUNT', 90)],
     writes: [configuredLimit('LIVE_RATE_WRITES_IP', 300), configuredLimit('LIVE_RATE_WRITES_ACCOUNT', 150)],
+    leaderboards: [configuredLimit('LIVE_RATE_LEADERBOARDS_IP', 600), configuredLimit('LIVE_RATE_LEADERBOARDS_ACCOUNT', 300)],
     reads: [configuredLimit('LIVE_RATE_READS_IP', 900), configuredLimit('LIVE_RATE_READS_ACCOUNT', 450)]
   };
   const rateLimiter = new RateLimiter(options.rateWindowMs || configuredLimit('LIVE_RATE_WINDOW_MS', 60000),
@@ -204,6 +206,8 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     if (route === 'POST /relay/rooms') return 'rooms';
     if (/^POST \/servers\/\d+\/join-ticket$/.test(route) || route === 'POST /join-tickets/consume') return 'tickets';
     if (route === 'PUT /me/achievements') return 'achievements';
+    if (/^POST \/leaderboards\/(traveling|mining|farming|kills)$/.test(route) && rateLimits.leaderboards)
+      return 'leaderboards';
     if (route.startsWith('GET ')) return 'reads';
     return 'writes';
   }
@@ -290,7 +294,11 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       achievement_id INTEGER NOT NULL,
       first_seen_at INTEGER NOT NULL,
       PRIMARY KEY(user_id, achievement_id)
-    );`);
+    );
+    CREATE INDEX IF NOT EXISTS idx_friendships_user_b ON friendships(user_b, user_a);
+    CREATE INDEX IF NOT EXISTS idx_friend_requests_recipient ON friend_requests(recipient_id, sender_id);
+    CREATE INDEX IF NOT EXISTS idx_game_invites_recipient_expiry ON game_invites(recipient_id, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_leaderboard_scores_board ON leaderboard_scores(board);`);
   db.exec(`CREATE TABLE IF NOT EXISTS relay_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -311,9 +319,17 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     db.exec("ALTER TABLE listings ADD COLUMN relay_node TEXT NOT NULL DEFAULT 'primary'");
   }
 
-  const query = (sql, ...params) => db.prepare(sql).get(...params);
-  const all = (sql, ...params) => db.prepare(sql).all(...params);
-  const run = (sql, ...params) => db.prepare(sql).run(...params);
+  const statements = new Map();
+  const prepare = sql => {
+    const cached = statements.get(sql);
+    if (cached) return cached;
+    const statement = db.prepare(sql);
+    if (statements.size < 128) statements.set(sql, statement);
+    return statement;
+  };
+  const query = (sql, ...params) => prepare(sql).get(...params);
+  const all = (sql, ...params) => prepare(sql).all(...params);
+  const run = (sql, ...params) => prepare(sql).run(...params);
   for (const [column, definition] of [['presence_status', "TEXT NOT NULL DEFAULT 'launcher'"], ['game_activity', "TEXT NOT NULL DEFAULT ''"], ['presence_platform', "TEXT NOT NULL DEFAULT ''"]]) {
     if (!db.prepare('PRAGMA table_info(users)').all().some(item => item.name === column))
       db.exec(`ALTER TABLE users ADD COLUMN ${column} ${definition}`);
@@ -509,10 +525,12 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     if (!match) fail(401, 'Bearer token required');
     const hash = tokenHash(match[1]);
     const now = Date.now();
-    const user = query(`SELECT users.id, users.username, users.last_seen, users.presence_status, users.game_activity, users.presence_platform FROM sessions
+    const user = query(`SELECT users.id, users.username, users.last_seen, users.presence_status, users.game_activity, users.presence_platform,
+      sessions.expires_at AS session_expires_at FROM sessions
       JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?`, hash, now);
     if (!user) fail(401, 'Invalid or expired session');
-    run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', now + SESSION_MS, hash);
+    if (user.session_expires_at <= now + SESSION_MS - SESSION_RENEW_INTERVAL_MS)
+      run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', now + SESSION_MS, hash);
     return user;
   }
 
@@ -844,6 +862,8 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const previous = query('SELECT values_json FROM leaderboard_scores WHERE user_id = ? AND board = ?', user.id, board);
         const merged = previous ? JSON.parse(previous.values_json) : Array(columns).fill(0);
         const values = body.values.map((value, index) => Math.max(merged[index] || 0, value));
+        if (previous && values.every((value, index) => value === merged[index]))
+          return respond(response, 200, { ok: true });
         run(`INSERT INTO leaderboard_scores (user_id, board, values_json, updated_at) VALUES (?, ?, ?, ?)
           ON CONFLICT(user_id, board) DO UPDATE SET values_json = excluded.values_json, updated_at = excluded.updated_at`,
         user.id, board, JSON.stringify(values), Date.now());
@@ -959,11 +979,12 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const lastSeen = Date.now();
         const body = await readBody(request);
         const status = ['website', 'launcher', 'game', 'minigame'].includes(body.status) ? body.status : 'launcher';
-        if (status === 'website' && user.presence_status !== 'website' && user.last_seen >= lastSeen - (user.presence_platform === 'wiiu' ? PRESENCE_MS : 20000))
+        const consolePresence = user.presence_platform === 'wiiu' || user.presence_platform === 'switch';
+        if (status === 'website' && user.presence_status !== 'website' && user.last_seen >= lastSeen - (consolePresence ? PRESENCE_MS : 20000))
           return respond(response, 200, { ok: true, preserved: true });
         const activities = new Set(['world', 'battle', 'tumble', 'glide', 'build']);
         const activity = typeof body.activity === 'string' && activities.has(body.activity) ? body.activity : '';
-        const platform = status !== 'website' && body.platform === 'wiiu' ? 'wiiu' : '';
+        const platform = status !== 'website' && (body.platform === 'wiiu' || body.platform === 'switch') ? body.platform : '';
         run('UPDATE users SET last_seen = ?, presence_status = ?, game_activity = ?, presence_platform = ? WHERE id = ?', lastSeen, status, activity, platform, user.id);
         updatePresenceState(Number(user.id), lastSeen, status, activity, platform);
         return respond(response, 200, { ok: true });

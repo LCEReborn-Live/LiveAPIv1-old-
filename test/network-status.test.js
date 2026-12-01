@@ -93,7 +93,9 @@ test('operator status is disabled by default and ticket consumption returns the 
   assert.equal((await call('POST', '/join-tickets/consume', { ticket }, users.Alice.token)).status, 403);
 });
 
-test('reports expire, capacity stays bounded, and probes are not counted as game connections', async () => {
+test('reports expire, capacity stays bounded, and probes are not counted as game connections', t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const status = new NetworkStatus({ maxEntries: 2, staleMs: 50, retentionMs: 30 });
   const auth = { isHost: () => true, knownGuest: () => true };
   const first = report(2);
@@ -105,11 +107,11 @@ test('reports expire, capacity stays bounded, and probes are not counted as game
   assert.equal(initial.summary.probes, 1);
   assert.equal(initial.summary.by_route.relay, 0);
   assert.throws(() => status.report(1, 'a'.repeat(24), { ...first, bytes_down: -1 }, auth), { status: 400 });
-  await delay(60);
+  now += 60;
   assert.equal(status.view().summary.stale, 2);
   status.report(1, 'c'.repeat(24), report(3, { state: 'closed' }), auth);
   assert.equal(status.reports.size, 2);
-  await delay(40);
+  now += 40;
   assert.deepEqual(status.view().connections, []);
 });
 

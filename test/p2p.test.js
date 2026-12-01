@@ -88,6 +88,8 @@ test('P2P-only discovery and signaling authenticate both roles and preserve repl
 });
 
 test('a remote relay outage preserves P2P/direct discovery and probes each failed node once per directory', async t => {
+  // Keep the independent listing sweep outside this directory-request count.
+  t.mock.timers.enable({ apis: ['setInterval'] });
   const rooms = new Map();
   let unavailable = false;
   let missingOwner = null;
@@ -159,6 +161,8 @@ test('a remote relay outage preserves P2P/direct discovery and probes each faile
 });
 
 test('a blackholed remote relay cannot exhaust the P2P directory client timeout', async t => {
+  // Leave the actual fetch deadlines active, but isolate the directory request from the listing sweep.
+  t.mock.timers.enable({ apis: ['setInterval'] });
   let sendHeaders = false;
   let endpointRequests = 0;
   let abortedRequests = 0;

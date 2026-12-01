@@ -31,10 +31,10 @@ cp -a "$1/src/." "$backup/next/"
 systemctl stop lcereborn-live.service
 mv "$live/src" "$backup/src"
 mv "$backup/next" "$live/src"
-systemctl start lcereborn-live.service
 printf 'Previous src: %s/src\n' "$backup"
+systemctl start lcereborn-live.service
 SH
-curl -fsS http://127.0.0.1:8080/v1/health
+curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8080/v1/health
 ```
 
 Для отката остановите сервис, переместите текущий `src` в отдельный

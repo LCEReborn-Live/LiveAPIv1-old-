@@ -9,6 +9,7 @@ export class GameBridge {
     Object.assign(this, { apiUrl, token, hostFactory, joinFactory, fetchImpl });
     this.host = null;
     this.joins = new Map();
+    this.retiredJoins = new Set();
     this.queue = Promise.resolve();
     this.closed = false;
   }
@@ -38,10 +39,13 @@ export class GameBridge {
     if (!response.ok) throw new Error(`Directory HTTP ${response.status}`);
     const { servers } = await response.json();
     if (!Array.isArray(servers)) throw new Error('Invalid directory response');
-    const desired = new Map(servers.filter(s => typeof s.owner === 'string' && (s.direct || s.relay))
+    const desired = new Map(servers.filter(s => typeof s.owner === 'string' && (s.direct || s.relay || s.p2p?.version === 1))
       .map(s => [String(s.owner_id), s]));
     for (const [id, join] of this.joins) {
       if (!desired.has(id) || desired.get(id).owner !== join.owner) {
+        // Stop discovery accepts without interrupting an established game.
+        this.retiredJoins.add(join.server);
+        join.server.once?.('close', () => this.retiredJoins.delete(join.server));
         join.server.close();
         this.joins.delete(id);
       }
@@ -49,7 +53,7 @@ export class GameBridge {
     for (const [id, entry] of desired) {
       if (!this.joins.has(id)) {
         const server = await this.joinFactory({ apiUrl: this.apiUrl, token: this.token, owner: entry.owner, localPort: 0 });
-        if (this.closed) { server.close(); throw new Error('Bridge is closed'); }
+        if (this.closed) { (server.stop || server.close).call(server); throw new Error('Bridge is closed'); }
         this.joins.set(id, { owner: entry.owner, server });
       }
     }
@@ -61,7 +65,9 @@ export class GameBridge {
     this.closed = true;
     await this.queue;
     if (this.host) { await this.host.stop(); this.host = null; }
-    for (const join of this.joins.values()) join.server.close();
+    for (const server of [...this.joins.values()].map(join => join.server).concat([...this.retiredJoins]))
+      (server.stop || server.close).call(server);
     this.joins.clear();
+    this.retiredJoins.clear();
   }
 }

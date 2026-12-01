@@ -3,8 +3,10 @@ import { resolve } from 'node:path';
 import net from 'node:net';
 import { openTcpPort } from './nat.js';
 import { runAgent } from './relay-agent.js';
+import { startP2PHost } from './p2p-agent.js';
+import { createConnectionReporter } from './connection-report.js';
 
-export async function startHost({ apiUrl, token, name, visibility = 'friends', gamePort = 25570, proxyPort = 25572, openPort = openTcpPort }) {
+export async function startHost({ apiUrl, token, name, visibility = 'friends', matchmaking = {}, gamePort = 25570, proxyPort = 25572, openPort = openTcpPort, p2pFactory = startP2PHost, reportIntervalMs = 15000, p2pRetryMs = 20000 }) {
   if (!/^https?:\/\//.test(apiUrl)) throw new Error('LIVE_API_URL must be an HTTP(S) URL');
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('LIVE_TOKEN must be a session token');
   if (typeof name !== 'string' || !name.trim() || name.length > 64) throw new Error('Invalid server name');
@@ -22,7 +24,10 @@ export async function startHost({ apiUrl, token, name, visibility = 'friends', g
     return data;
   };
   const proxySockets = new Set();
+  const reporter = createConnectionReporter({ apiUrl, token, intervalMs: reportIntervalMs });
   const proxy = net.createServer(client => {
+    // A reset can arrive before authentication or the paired game socket exists.
+    client.on('error', () => {});
     if (proxySockets.size >= 32) return client.destroy();
     proxySockets.add(client);
     client.once('close', () => proxySockets.delete(client));
@@ -36,22 +41,29 @@ export async function startHost({ apiUrl, token, name, visibility = 'friends', g
       clearTimeout(timer);
       client.removeListener('data', onData);
       client.pause();
-      let ticket;
-      try { ticket = JSON.parse(header.subarray(0, newline).toString('utf8')).ticket; }
+      let hello;
+      try { hello = JSON.parse(header.subarray(0, newline).toString('utf8')); }
       catch { return client.destroy(); }
       if (header.length > newline + 1) client.unshift(header.subarray(newline + 1));
       void (async () => {
         try {
-          await request('POST', '/join-tickets/consume', { ticket });
+          const identity = await request('POST', '/join-tickets/consume', { ticket: hello.ticket });
+          if (client.destroyed) return;
           const game = net.connect({ host: '127.0.0.1', port: gamePort });
+          game.pause();
+          const timeout = setTimeout(() => game.destroy(new Error('Local game connection timed out')), 2000);
           await new Promise((done, reject) => {
             game.once('connect', done);
             game.once('error', reject);
-          });
+          }).finally(() => clearTimeout(timeout));
+          if (client.destroyed) { game.destroy(); return; }
           proxySockets.add(game);
           game.once('close', () => proxySockets.delete(game));
+          reporter.track({ guestId: identity.guest_id ?? null, route: 'direct_tcp', guest: client, game, purpose: hello.purpose });
+          if (hello.ready === 1) client.write('{"ready":true}\n');
           client.pipe(game);
           game.pipe(client);
+          game.resume();
           client.resume();
           client.on('error', () => game.destroy());
           game.on('error', () => client.destroy());
@@ -67,30 +79,58 @@ export async function startHost({ apiUrl, token, name, visibility = 'friends', g
     proxy.once('error', reject);
     proxy.listen(proxyPort, '0.0.0.0', () => { proxy.removeListener('error', reject); done(); });
   });
-  let room;
-  try { room = await request('POST', '/relay/rooms', { name, visibility }); }
-  catch (error) { proxy.close(); throw error; }
+  let room = null;
+  try { room = await request('POST', '/relay/rooms', { name, visibility, matchmaking }); }
+  catch (error) { console.log(`Relay room currently unavailable: ${error.message}`); }
   let stopped = false;
   let control = null;
   let mapping = null;
   let mappingBusy = false;
   const timers = [];
+  let p2p = null;
+  let p2pDisabled = false;
+  let p2pTask = null;
+  function tryP2P() {
+    if (stopped || p2p || p2pDisabled) return Promise.resolve();
+    if (p2pTask) return p2pTask;
+    p2pTask = (async () => {
+      try {
+        const candidate = await p2pFactory({ apiUrl, token, name, visibility, matchmaking, gamePort, reporter });
+        if (stopped) { await candidate?.stop(); return; }
+        if (candidate) p2p = candidate;
+        else p2pDisabled = true; // Explicit opt-out, missing addon, or old API.
+      } catch (error) {
+        if ([400, 401, 403, 409, 422].includes(error.status)) p2pDisabled = true;
+        if (!stopped) console.log(`Direct P2P unavailable: ${error.message}${p2pDisabled ? '' : '; will retry'}`);
+      }
+    })().finally(() => { p2pTask = null; });
+    return p2pTask;
+  }
+  await tryP2P();
+  timers.push(setInterval(() => void tryP2P(), p2pRetryMs));
 
   async function connectLoop() {
     while (!stopped) {
       try {
+        if (!room) {
+          room = await request('POST', '/relay/rooms', { name, visibility, matchmaking });
+          await publishDirect();
+        }
         control = await runAgent({ room: room.id, secret: room.secret, relayHost: room.address,
-          controlPort: room.control_port, secure: Boolean(room.tls), localPort: gamePort });
+          controlPort: room.control_port, secure: Boolean(room.tls), localPort: gamePort, reporter });
         if (stopped) { control.destroy(); break; }
         if (!control.destroyed) await new Promise(resolve => control.once('close', resolve));
       } catch (error) { if (!stopped) console.error('Relay connection:', error.message); }
       control = null;
-      if (!stopped) await new Promise(resolve => setTimeout(resolve, 2000));
+      if (!stopped) await new Promise(resolve => {
+        const timer = setTimeout(resolve, room ? 2000 : 15000);
+        timer.unref?.();
+      });
     }
   }
 
   async function publishDirect() {
-    if (mapping) await request('PUT', '/servers/mine', { name, address: mapping.address, port: mapping.port, visibility, ticketed: true });
+    if (mapping) await request('PUT', '/servers/mine', { name, address: mapping.address, port: mapping.port, visibility, ticketed: true, matchmaking });
   }
 
   async function tryMapping() {
@@ -116,23 +156,27 @@ export async function startHost({ apiUrl, token, name, visibility = 'friends', g
     if (mapping && mapping.leaseSeconds) void mapping.renew().catch(async error => {
       console.error('Port mapping renewal:', error.message);
       mapping = null;
-      await request('PUT', `/relay/rooms/${room.id}/listing`, { name, visibility }).catch(() => {});
+      if (room) await request('PUT', `/relay/rooms/${room.id}/listing`, { name, visibility, matchmaking }).catch(() => {});
     });
   }, 30 * 60 * 1000));
 
   return {
-    room,
+    get room() { return room; },
+    get p2p() { return Boolean(p2p); },
     get direct() { return mapping ? { address: mapping.address, port: mapping.port } : null; },
     async stop() {
       if (stopped) return;
       stopped = true;
       for (const timer of timers) clearInterval(timer);
+      if (p2pTask) await p2pTask;
+      if (p2p) await p2p.stop();
       if (control) control.destroy();
       for (const socket of proxySockets) socket.destroy();
       await new Promise(done => proxy.close(done));
       if (mapping) await mapping.remove().catch(() => {});
-      await request('DELETE', `/relay/rooms/${room.id}`).catch(() => {});
+      if (room) await request('DELETE', `/relay/rooms/${room.id}`).catch(() => {});
       await request('DELETE', '/servers/mine').catch(() => {});
+      await reporter.stop();
     }
   };
 }

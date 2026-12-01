@@ -6,12 +6,14 @@ import { resolve } from 'node:path';
 function connect(host, port, secure = false, ca) {
   return new Promise((resolveSocket, reject) => {
     const socket = secure ? tls.connect({ host, port, ...(ca ? { ca } : {}), ...(net.isIP(host) ? {} : { servername: host }) }) : net.connect({ host, port });
-    socket.once(secure ? 'secureConnect' : 'connect', () => { socket.removeListener('error', reject); resolveSocket(socket); });
-    socket.once('error', reject);
+    const timer = setTimeout(() => socket.destroy(new Error('Relay connection timed out')), 5000);
+    socket.on('error', () => {});
+    socket.once(secure ? 'secureConnect' : 'connect', () => { clearTimeout(timer); socket.removeListener('error', reject); resolveSocket(socket); });
+    socket.once('error', error => { clearTimeout(timer); reject(error); });
   });
 }
 
-export async function runAgent({ room, secret, relayHost, controlPort, secure = false, ca, localHost = '127.0.0.1', localPort = 25570 }) {
+export async function runAgent({ room, secret, relayHost, controlPort, secure = false, ca, localHost = '127.0.0.1', localPort = 25570, reporter }) {
   if (!/^[a-f0-9]{24}$/.test(room) || !/^[a-f0-9]{64}$/.test(secret)) throw new Error('Invalid room credentials');
   const control = await connect(relayHost, controlPort, secure, ca);
   control.setKeepAlive(true, 30000);
@@ -45,9 +47,13 @@ export async function runAgent({ room, secret, relayHost, controlPort, secure = 
             local.pause();
             tunnel = await connect(relayHost, controlPort, secure, ca);
             tunnel.write(JSON.stringify({ role: 'data', room, secret, join: message.id }) + '\n');
+            tunnel.pause();
+            reporter?.track({ id: message.id, guestId: message.guest_id ?? null, route: 'relay',
+              guest: tunnel, game: local, fallbackReason: message.fallback_reason, purpose: message.purpose });
             local.pipe(tunnel);
             tunnel.pipe(local);
             local.resume();
+            tunnel.resume();
             local.on('error', () => tunnel.destroy());
             tunnel.on('error', () => local.destroy());
             local.once('close', () => tunnel.destroy());

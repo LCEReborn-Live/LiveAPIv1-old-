@@ -40,6 +40,7 @@ const server = createServer(async (request, response) => {
   if (request.headers.authorization !== `Bearer ${managementSecret}`) return send(403, { error: 'Forbidden' });
   if (request.method === 'GET' && request.url === '/health')
     return send(200, { ok: true, rooms: relay.rooms.size, connections: relay.activeSockets.size, max_rooms: relay.maxRooms });
+  if (request.method === 'GET' && request.url === '/stats') return send(200, relay.snapshot());
   let body = '';
   for await (const chunk of request) { body += chunk; if (body.length > 4096) return send(413, { error: 'Request too large' }); }
   try {

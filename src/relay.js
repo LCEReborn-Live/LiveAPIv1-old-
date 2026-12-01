@@ -64,6 +64,7 @@ export class Relay {
     this.bandwidthUpdated = Date.now();
     this.activeSockets = new Set();
     this.rooms = new Map();
+    this.closedPlayers = new Map();
     this.creatingRooms = 0;
     this.control = this.createServer(socket => this.handleControl(socket));
     this.control.on('tlsClientError', () => {});
@@ -122,7 +123,7 @@ export class Relay {
     ++this.creatingRooms;
     const id = randomBytes(12).toString('hex');
     const secret = randomBytes(32).toString('hex');
-    const room = { id, ownerId, secretHash: hash(secret), host: null, pending: new Map(), sockets: new Set(), players: new Map(), bytesUp: 0, bytesDown: 0 };
+    const room = { id, ownerId, secretHash: hash(secret), host: null, pending: new Map(), sockets: new Set(), players: new Map(), bytesUp: 0, bytesDown: 0, startedAt: Date.now() };
     room.game = this.createServer(socket => this.handleJoin(room, socket));
     room.game.on('tlsClientError', () => {});
     room.game.maxConnections = 1 + MAX_PLAYERS_PER_ROOM * 2;
@@ -155,6 +156,30 @@ export class Relay {
     return null;
   }
 
+  snapshot() {
+    const now = Date.now();
+    for (const [id, record] of this.closedPlayers) if (now - record.reported_at > 300000) this.closedPlayers.delete(id);
+    const connections = [...this.closedPlayers.values()];
+    const rooms = [];
+    for (const room of this.rooms.values()) {
+      rooms.push({ room_id: room.id, owner_id: room.ownerId, started_at: room.startedAt,
+        host_connected: Boolean(room.host && !room.host.destroyed),
+        players: [...room.players.values()].filter(player => player.connected).length,
+        bytes_up: room.bytesUp, bytes_down: room.bytesDown });
+      for (const [id, player] of room.players) if (player.connected)
+        connections.push(this.playerStatus(room, id, player, 'connected', now));
+    }
+    return { observed_at: now, rooms, connections };
+  }
+
+  playerStatus(room, id, player, state, now = Date.now()) {
+    return { connection_id: id, room_id: room.id, owner_id: room.ownerId, guest_id: player.guestId,
+      route: 'relay', state, started_at: player.startedAt, reported_at: now,
+      purpose: player.purpose || 'unknown',
+      bytes_up: player.bytesUp, bytes_down: player.bytesDown, source: 'relay_observed',
+      ...(player.fallbackReason ? { fallback_reason: player.fallbackReason } : {}) };
+  }
+
   handleControl(socket) {
     socket.setNoDelay(true);
     readHandshake(socket, async (hello, rest) => {
@@ -185,6 +210,7 @@ export class Relay {
         const player = room.players.get(hello.join);
         if (player) {
           player.connected = true;
+          player.startedAt = Date.now();
           audit('player_connected', { room_id: room.id, owner_id: room.ownerId, guest_id: player.guestId,
             players: [...room.players.values()].filter(entry => entry.connected).length });
           client.on('data', chunk => { player.bytesUp += chunk.length; room.bytesUp += chunk.length; });
@@ -192,7 +218,10 @@ export class Relay {
         }
         room.sockets.add(socket);
         socket.once('close', () => room.sockets.delete(socket));
-        if (rest.length) client.write(rest);
+        if (rest.length) {
+          if (player) { player.bytesDown += rest.length; room.bytesDown += rest.length; }
+          client.write(rest);
+        }
         client.pipe(socket);
         socket.pipe(client);
         client.resume();
@@ -210,16 +239,20 @@ export class Relay {
     if ([...this.rooms.values()].reduce((count, entry) => count + entry.pending.size, 0) >= this.maxPendingJoins)
       return socket.destroy();
     readHandshake(socket, async (hello, rest) => {
+      if (hello?.fallback_reason !== undefined
+          && (typeof hello.fallback_reason !== 'string' || !/^[a-z0-9_]{1,64}$/.test(hello.fallback_reason)))
+        return socket.destroy();
+      if (hello?.purpose !== undefined && !['game', 'probe', 'unknown'].includes(hello.purpose)) return socket.destroy();
       let guestId = false;
       try { guestId = await this.authorizeJoin(room.ownerId, hello?.ticket, 'relay'); } catch {}
       if (!guestId) { audit('join_rejected', { room_id: room.id, owner_id: room.ownerId }); return socket.destroy(); }
       socket.pause();
       if (rest.length) socket.unshift(rest);
-      this.acceptJoin(room, socket, guestId);
+      this.acceptJoin(room, socket, guestId, hello?.fallback_reason, hello?.purpose);
     });
   }
 
-  acceptJoin(room, socket, guestId) {
+  acceptJoin(room, socket, guestId, fallbackReason, purpose = 'unknown') {
     socket.pause();
     const join = randomBytes(12).toString('hex');
     const timer = setTimeout(() => {
@@ -227,7 +260,8 @@ export class Relay {
       socket.destroy();
     }, JOIN_MS);
     room.pending.set(join, { socket, timer });
-    const player = { guestId: Number.isSafeInteger(guestId) ? guestId : null, connected: false, bytesUp: 0, bytesDown: 0 };
+    const player = { guestId: Number.isSafeInteger(guestId) ? guestId : null, connected: false,
+      bytesUp: 0, bytesDown: 0, startedAt: Date.now(), fallbackReason, purpose };
     room.players.set(join, player);
     room.sockets.add(socket);
     socket.once('close', () => {
@@ -235,11 +269,17 @@ export class Relay {
       clearTimeout(timer);
       room.pending.delete(join);
       room.players.delete(join);
+      if (player.connected) {
+        this.closedPlayers.set(join, this.playerStatus(room, join, player, 'closed'));
+        while (this.closedPlayers.size > 1024) this.closedPlayers.delete(this.closedPlayers.keys().next().value);
+      }
       audit('player_disconnected', { room_id: room.id, owner_id: room.ownerId, guest_id: player.guestId,
         connected: player.connected, bytes_up: player.bytesUp, bytes_down: player.bytesDown,
         players: [...room.players.values()].filter(entry => entry.connected).length });
     });
-    room.host.write(JSON.stringify({ type: 'join', id: join }) + '\n');
+    room.host.write(JSON.stringify({ type: 'join', id: join, guest_id: player.guestId,
+      purpose,
+      ...(fallbackReason ? { fallback_reason: fallbackReason } : {}) }) + '\n');
   }
 
   async removeRoom(id, ownerId) {

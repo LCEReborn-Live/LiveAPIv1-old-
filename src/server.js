@@ -9,8 +9,11 @@ import { Relay } from './relay.js';
 import { RemoteRelay } from './remote-relay.js';
 import { RateLimiter, configuredLimit } from './rate-limit.js';
 import { ACHIEVEMENT_IDS, ACHIEVEMENT_CATALOG } from './achievements.js';
+import { P2PSignaling, p2pFields, p2pCursor, p2pWait } from './p2p-signaling.js';
+import { NetworkStatus } from './network-status.js';
 
 const SESSION_MS = 365 * 24 * 60 * 60 * 1000;
+const SESSION_RENEW_INTERVAL_MS = 5 * 60 * 1000;
 const PRESENCE_MS = 90 * 1000;
 const LISTING_MS = 5 * 60 * 1000;
 const MAX_BODY = 16 * 1024;
@@ -176,6 +179,11 @@ function validatePng(data, kind) {
 }
 
 export function createApp(databasePath = resolve('data/live.db'), options = {}) {
+  const networkAdminToken = options.networkAdminToken ?? process.env.LIVE_NETWORK_ADMIN_TOKEN ?? '';
+  if (typeof networkAdminToken !== 'string' || (networkAdminToken && networkAdminToken.length < 32))
+    throw new Error('LIVE_NETWORK_ADMIN_TOKEN must contain at least 32 characters');
+  const networkAdminHash = networkAdminToken ? createHash('sha256').update(networkAdminToken).digest() : null;
+  const networkStatus = new NetworkStatus(options.networkStatus);
   mkdirSync(dirname(databasePath), { recursive: true });
   const db = new DatabaseSync(databasePath);
   const webOrigins = options.webOrigins || (process.env.LIVE_WEB_ORIGINS || '').split(',').map(origin => origin.trim()).filter(Boolean);
@@ -187,6 +195,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     achievements: [configuredLimit('LIVE_RATE_ACHIEVEMENTS_IP', 120), configuredLimit('LIVE_RATE_ACHIEVEMENTS_ACCOUNT', 30)],
     tickets: [configuredLimit('LIVE_RATE_TICKETS_IP', 180), configuredLimit('LIVE_RATE_TICKETS_ACCOUNT', 90)],
     writes: [configuredLimit('LIVE_RATE_WRITES_IP', 300), configuredLimit('LIVE_RATE_WRITES_ACCOUNT', 150)],
+    leaderboards: [configuredLimit('LIVE_RATE_LEADERBOARDS_IP', 600), configuredLimit('LIVE_RATE_LEADERBOARDS_ACCOUNT', 300)],
     reads: [configuredLimit('LIVE_RATE_READS_IP', 900), configuredLimit('LIVE_RATE_READS_ACCOUNT', 450)]
   };
   const rateLimiter = new RateLimiter(options.rateWindowMs || configuredLimit('LIVE_RATE_WINDOW_MS', 60000),
@@ -197,6 +206,8 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     if (route === 'POST /relay/rooms') return 'rooms';
     if (/^POST \/servers\/\d+\/join-ticket$/.test(route) || route === 'POST /join-tickets/consume') return 'tickets';
     if (route === 'PUT /me/achievements') return 'achievements';
+    if (/^POST \/leaderboards\/(traveling|mining|farming|kills)$/.test(route) && rateLimits.leaderboards)
+      return 'leaderboards';
     if (route.startsWith('GET ')) return 'reads';
     return 'writes';
   }
@@ -283,7 +294,11 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       achievement_id INTEGER NOT NULL,
       first_seen_at INTEGER NOT NULL,
       PRIMARY KEY(user_id, achievement_id)
-    );`);
+    );
+    CREATE INDEX IF NOT EXISTS idx_friendships_user_b ON friendships(user_b, user_a);
+    CREATE INDEX IF NOT EXISTS idx_friend_requests_recipient ON friend_requests(recipient_id, sender_id);
+    CREATE INDEX IF NOT EXISTS idx_game_invites_recipient_expiry ON game_invites(recipient_id, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_leaderboard_scores_board ON leaderboard_scores(board);`);
   db.exec(`CREATE TABLE IF NOT EXISTS relay_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -304,13 +319,22 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     db.exec("ALTER TABLE listings ADD COLUMN relay_node TEXT NOT NULL DEFAULT 'primary'");
   }
 
-  const query = (sql, ...params) => db.prepare(sql).get(...params);
-  const all = (sql, ...params) => db.prepare(sql).all(...params);
-  const run = (sql, ...params) => db.prepare(sql).run(...params);
+  const statements = new Map();
+  const prepare = sql => {
+    const cached = statements.get(sql);
+    if (cached) return cached;
+    const statement = db.prepare(sql);
+    if (statements.size < 128) statements.set(sql, statement);
+    return statement;
+  };
+  const query = (sql, ...params) => prepare(sql).get(...params);
+  const all = (sql, ...params) => prepare(sql).all(...params);
+  const run = (sql, ...params) => prepare(sql).run(...params);
   for (const [column, definition] of [['presence_status', "TEXT NOT NULL DEFAULT 'launcher'"], ['game_activity', "TEXT NOT NULL DEFAULT ''"], ['presence_platform', "TEXT NOT NULL DEFAULT ''"]]) {
     if (!db.prepare('PRAGMA table_info(users)').all().some(item => item.name === column))
       db.exec(`ALTER TABLE users ADD COLUMN ${column} ${definition}`);
   }
+  let p2p;
   const eventClients = new Map();
   const eventTickets = new Map();
   const writeEvent = (userId, kind = 'refresh') => {
@@ -322,9 +346,11 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     }
   };
   const notifyUsers = (userIds, kind = 'refresh') => {
+    p2p?.revalidate();
     for (const userId of new Set(userIds)) writeEvent(Number(userId), kind);
   };
   const notifyAll = (kind = 'refresh') => {
+    p2p?.revalidate();
     for (const userId of eventClients.keys()) writeEvent(userId, kind);
   };
   const friendIds = userId => all(`SELECT CASE WHEN user_a = ? THEN user_b ELSE user_a END AS id
@@ -366,18 +392,26 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       ON CONFLICT(key) DO UPDATE SET value = excluded.value`, enabled ? '1' : '0');
   };
   const relayFor = node => node === remoteRelay?.name ? remoteRelay : relay;
-  const endpointForListing = async listing => {
+  const endpointForListing = async (listing, unavailableNodes = null) => {
     const backend = relayFor(listing.relay_node);
     if (!backend) return null;
-    return backend === relay ? backend.connectedRoomFor(Number(listing.owner_id)) : backend.endpointFor(Number(listing.owner_id));
+    if (backend === relay) return backend.connectedRoomFor(Number(listing.owner_id));
+    if (unavailableNodes?.has(backend)) return null;
+    try { return await backend.endpointFor(Number(listing.owner_id)); }
+    catch (error) {
+      // Relay availability must not hide a separately reachable direct/P2P host.
+      // Stop probing a failed node for every other world in the same directory.
+      if (error.status !== 404) unavailableNodes?.add(backend);
+      return null;
+    }
   };
   const listingStates = new Map();
   const listingSweep = async () => {
     const now = Date.now();
     const next = new Map();
+    const unavailableNodes = new Set();
     for (const listing of all('SELECT owner_id, updated_at, relay_room_id, relay_node FROM listings')) {
-      let relayEndpoint = null;
-      try { relayEndpoint = await endpointForListing(listing); } catch {}
+      const relayEndpoint = await endpointForListing(listing, unavailableNodes);
       const available = listing.relay_room_id ? Boolean(relayEndpoint)
         : listing.updated_at > now - LISTING_MS;
       next.set(Number(listing.owner_id), available);
@@ -418,6 +452,44 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     const members = all('SELECT user_id FROM game_members WHERE owner_id = ?', ownerId);
     return members.some(member => areFriends(member.user_id, userId));
   }
+  p2p = new P2PSignaling(options.p2p || {}, (ownerId, guestId, host) => {
+    // Existing world access remains authoritative even if a client advertises
+    // a more permissive P2P capability. Only standalone hosts use lease metadata.
+    const listing = query('SELECT visibility FROM listings WHERE owner_id = ?', ownerId);
+    return canJoin(ownerId, guestId, listing ? listing.visibility : host.visibility);
+  });
+  let remoteStats = null;
+  let remoteStatsAt = 0;
+  let remoteStatsPending = null;
+  async function networkView(ownerId = null) {
+    const nodes = [];
+    if (relay) nodes.push({ node: 'primary', available: true, ...relay.snapshot() });
+    if (remoteRelay) {
+      if (!remoteStats || Date.now() - remoteStatsAt > 2000) {
+        if (!remoteStatsPending) remoteStatsPending = remoteRelay.stats()
+          .then(value => ({ node: remoteRelay.name, available: true, ...value }))
+          .catch(() => ({ node: remoteRelay.name, available: false }))
+          .then(value => { remoteStats = value; remoteStatsAt = Date.now(); return value; })
+          .finally(() => { remoteStatsPending = null; });
+        await remoteStatsPending;
+      }
+      nodes.push(remoteStats);
+    }
+    const view = networkStatus.view(nodes, ownerId);
+    const usernames = new Map();
+    const username = id => {
+      if (id === null || id === undefined) return null;
+      if (!usernames.has(id)) usernames.set(id, query('SELECT username FROM users WHERE id = ?', id)?.username ?? null);
+      return usernames.get(id);
+    };
+    for (const record of view.connections) {
+      record.owner_username = username(record.owner_id);
+      record.guest_username = username(record.guest_id);
+    }
+    for (const node of view.relay_nodes) if (node.rooms)
+      node.rooms = node.rooms.map(room => ({ ...room, owner_username: username(room.owner_id) }));
+    return view;
+  }
   const loginFailures = new Map();
   const deviceStarts = new Map();
 
@@ -453,10 +525,12 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     if (!match) fail(401, 'Bearer token required');
     const hash = tokenHash(match[1]);
     const now = Date.now();
-    const user = query(`SELECT users.id, users.username, users.last_seen, users.presence_status, users.game_activity, users.presence_platform FROM sessions
+    const user = query(`SELECT users.id, users.username, users.last_seen, users.presence_status, users.game_activity, users.presence_platform,
+      sessions.expires_at AS session_expires_at FROM sessions
       JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?`, hash, now);
     if (!user) fail(401, 'Invalid or expired session');
-    run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', now + SESSION_MS, hash);
+    if (user.session_expires_at <= now + SESSION_MS - SESSION_RENEW_INTERVAL_MS)
+      run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', now + SESSION_MS, hash);
     return user;
   }
 
@@ -497,6 +571,15 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         if (removal) route = `DELETE ${removal[1]}`;
         else if (relayRemoval) route = `DELETE ${relayRemoval[1]}`;
         else if (path === '/wiiu/me/achievements') route = 'PUT /me/achievements';
+      }
+      if (route === 'GET /admin/network') {
+        if (!networkAdminHash) fail(404, 'Route not found');
+        enforceRate('network-admin:ip', requestAddress(request), rateLimits.reads[0]);
+        const value = request.headers.authorization || '';
+        const supplied = value.startsWith('Bearer ') ? value.slice(7) : '';
+        if (!supplied || !timingSafeEqual(createHash('sha256').update(supplied).digest(), networkAdminHash))
+          fail(403, 'Forbidden');
+        return respond(response, 200, await networkView());
       }
       if (route === 'POST /internal/relay/authorize') {
         const secret = process.env.LIVE_RELAY_AUTH_SECRET || '';
@@ -633,6 +716,85 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const policy = ratePolicy(route);
         enforceRate(`${policy}:account`, user.id, rateLimits[policy][1]);
       }
+      if (route === 'PUT /p2p/host') {
+        const body = await readBody(request);
+        p2pFields(body, ['version', 'host_id', 'name', 'visibility', 'matchmaking'], ['version', 'name']);
+        if (body.version !== 1) fail(400, 'Unsupported P2P signaling version');
+        if (typeof body.name !== 'string' || body.name.length < 1 || body.name.length > 64)
+          fail(400, 'Server name must be 1–64 characters');
+        const mode = visibility(body.visibility, 'friends');
+        const matchmaking = validateMatchmaking(body.matchmaking);
+        if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
+        const result = p2p.register(user.id, { name: body.name, visibility: mode, matchmaking }, body.host_id);
+        if (body.host_id === undefined && !query('SELECT 1 FROM listings WHERE owner_id = ?', user.id)) {
+          // A standalone generation is a new world, including after lease expiry
+          // or API restart. Grants from the previous world must not carry over.
+          run('DELETE FROM game_invites WHERE owner_id = ?', user.id);
+          run('DELETE FROM game_members WHERE owner_id = ?', user.id);
+          run('DELETE FROM join_tickets WHERE owner_id = ?', user.id);
+          run('INSERT INTO game_members VALUES (?, ?)', user.id, user.id);
+        }
+        notifyAll();
+        return respond(response, 200, result);
+      }
+      if (route === 'DELETE /p2p/host') {
+        p2p.unregister(user.id, url.searchParams.get('host_id'));
+        if (!query('SELECT 1 FROM listings WHERE owner_id = ?', user.id)) {
+          run('DELETE FROM game_invites WHERE owner_id = ?', user.id);
+          run('DELETE FROM game_members WHERE owner_id = ?', user.id);
+          run('DELETE FROM join_tickets WHERE owner_id = ?', user.id);
+        }
+        notifyAll();
+        return respond(response, 200, { ok: true });
+      }
+      const createP2P = /^POST \/servers\/(\d+)\/p2p$/.exec(route);
+      if (createP2P) {
+        const body = await readBody(request);
+        p2pFields(body, ['version', 'host_id']);
+        if (body.version !== 1) fail(400, 'Unsupported P2P signaling version');
+        return respond(response, 201, p2p.create(routeId(createP2P[1]), user.id, body.host_id));
+      }
+      const p2pSignals = /^(GET|POST) \/p2p\/([a-f0-9]{32})\/signals$/.exec(route);
+      if (p2pSignals && p2pSignals[1] === 'POST') {
+        const body = await readBody(request);
+        p2pFields(body, ['role', 'messages']);
+        return respond(response, 200, p2p.send(p2pSignals[2], user.id, body.role, body.messages));
+      }
+      if (route === 'GET /p2p/host/offers' || p2pSignals?.[1] === 'GET') {
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        response.once('close', abort);
+        request.once('aborted', abort);
+        try {
+          const after = p2pCursor(url.searchParams.get('after'));
+          const wait = p2pWait(url.searchParams.get('wait'));
+          // A session may be revoked while its response is waiting.
+          const authorize = () => authenticate(request);
+          const result = route === 'GET /p2p/host/offers'
+            ? await p2p.offers(user.id, url.searchParams.get('host_id'), after, wait, controller.signal, authorize)
+            : await p2p.signals(p2pSignals[2], user.id, url.searchParams.get('role'), after, wait, controller.signal, authorize);
+          if (!response.destroyed) return respond(response, 200, result);
+          return;
+        } finally {
+          response.removeListener('close', abort);
+          request.removeListener('aborted', abort);
+        }
+      }
+      const cancelP2P = /^DELETE \/p2p\/([a-f0-9]{32})$/.exec(route);
+      if (cancelP2P) {
+        p2p.cancel(cancelP2P[1], user.id);
+        return respond(response, 200, { ok: true });
+      }
+      const networkReport = /^PUT \/network\/connections\/([a-f0-9]{24}|[a-f0-9]{32})$/.exec(route);
+      if (networkReport) {
+        const body = await readBody(request);
+        const result = networkStatus.report(user.id, networkReport[1], body, {
+          isHost: () => Boolean(query('SELECT 1 FROM listings WHERE owner_id = ?', user.id) || p2p.host(user.id)),
+          knownGuest: guestId => Boolean(query('SELECT 1 FROM users WHERE id = ?', guestId))
+        });
+        return respond(response, 200, result);
+      }
+      if (route === 'GET /servers/mine/connections') return respond(response, 200, await networkView(user.id));
       if (route === 'GET /achievements') {
         return respond(response, 200, { catalog: ACHIEVEMENT_CATALOG, ids: [...ACHIEVEMENT_IDS], source: 'client-reported' });
       }
@@ -700,6 +862,8 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const previous = query('SELECT values_json FROM leaderboard_scores WHERE user_id = ? AND board = ?', user.id, board);
         const merged = previous ? JSON.parse(previous.values_json) : Array(columns).fill(0);
         const values = body.values.map((value, index) => Math.max(merged[index] || 0, value));
+        if (previous && values.every((value, index) => value === merged[index]))
+          return respond(response, 200, { ok: true });
         run(`INSERT INTO leaderboard_scores (user_id, board, values_json, updated_at) VALUES (?, ?, ?, ?)
           ON CONFLICT(user_id, board) DO UPDATE SET values_json = excluded.values_json, updated_at = excluded.updated_at`,
         user.id, board, JSON.stringify(values), Date.now());
@@ -815,11 +979,12 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const lastSeen = Date.now();
         const body = await readBody(request);
         const status = ['website', 'launcher', 'game', 'minigame'].includes(body.status) ? body.status : 'launcher';
-        if (status === 'website' && user.presence_status !== 'website' && user.last_seen >= lastSeen - (user.presence_platform === 'wiiu' ? PRESENCE_MS : 20000))
+        const consolePresence = user.presence_platform === 'wiiu' || user.presence_platform === 'switch';
+        if (status === 'website' && user.presence_status !== 'website' && user.last_seen >= lastSeen - (consolePresence ? PRESENCE_MS : 20000))
           return respond(response, 200, { ok: true, preserved: true });
         const activities = new Set(['world', 'battle', 'tumble', 'glide', 'build']);
         const activity = typeof body.activity === 'string' && activities.has(body.activity) ? body.activity : '';
-        const platform = status !== 'website' && body.platform === 'wiiu' ? 'wiiu' : '';
+        const platform = status !== 'website' && (body.platform === 'wiiu' || body.platform === 'switch') ? body.platform : '';
         run('UPDATE users SET last_seen = ?, presence_status = ?, game_activity = ?, presence_platform = ? WHERE id = ?', lastSeen, status, activity, platform, user.id);
         updatePresenceState(Number(user.id), lastSeen, status, activity, platform);
         return respond(response, 200, { ok: true });
@@ -917,24 +1082,48 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         const rows = all(`SELECT l.owner_id, l.name, l.address, l.port, l.updated_at, l.relay_room_id, l.relay_node, l.visibility, l.direct_ticketed, l.matchmaking_json, u.username AS owner
           FROM listings l JOIN users u ON u.id = l.owner_id ORDER BY l.updated_at DESC`);
         const servers = [];
+        const unavailableNodes = new Set();
+        const p2pHosts = new Map(p2p.listHosts().map(host => [host.ownerId, host]));
         for (const row of rows) {
           const { owner_id, relay_room_id, relay_node, matchmaking_json, ...listing } = row;
+          const p2pHost = p2pHosts.get(Number(owner_id));
+          p2pHosts.delete(Number(owner_id));
           if (!canJoin(owner_id, user.id, row.visibility)) continue;
-          const relayEndpoint = await endpointForListing(row);
-          if (relay_room_id && !relayEndpoint) continue;
-          if (row.updated_at <= Date.now() - LISTING_MS && !relayEndpoint) continue;
+          const relayEndpoint = await endpointForListing(row, unavailableNodes);
+          if (relay_room_id && !relayEndpoint && !p2pHost) continue;
+          if (row.updated_at <= Date.now() - LISTING_MS && !relayEndpoint && !p2pHost) continue;
           const isRelay = Boolean(relay_room_id);
           let matchmaking = {};
           try { matchmaking = JSON.parse(matchmaking_json || '{}'); } catch {}
-          servers.push({ owner_id, ...listing, matchmaking, direct: isRelay ? null : { address: row.address, port: row.port }, relay: relayEndpoint });
+          const direct = !isRelay && (row.updated_at > Date.now() - LISTING_MS || relayEndpoint)
+            ? { address: row.address, port: row.port } : null;
+          servers.push({ owner_id, ...listing, matchmaking, direct, relay: relayEndpoint,
+            ...(p2pHost ? { p2p: { version: 1, host_id: p2pHost.hostId } } : {}) });
+        }
+        for (const [ownerId, host] of p2pHosts) {
+          if (!canJoin(ownerId, user.id, host.visibility)) continue;
+          const owner = query('SELECT username FROM users WHERE id = ?', ownerId);
+          if (!owner) continue;
+          servers.push({ owner_id: ownerId, owner: owner.username, name: host.name, visibility: host.visibility,
+            address: null, port: null, updated_at: host.updatedAt, direct_ticketed: 0,
+            matchmaking: host.matchmaking, direct: null, relay: null, p2p: { version: 1, host_id: host.hostId } });
         }
         return respond(response, 200, { servers });
       }
       if (route === 'GET /game-invites') {
-        const invitations = all(`SELECT i.owner_id, u.username AS owner, l.name, i.expires_at
+        const rows = all(`SELECT i.owner_id, u.username AS owner, l.name, l.owner_id AS listing_owner, i.expires_at
           FROM game_invites i JOIN users u ON u.id = i.owner_id
-          JOIN listings l ON l.owner_id = i.owner_id
+          LEFT JOIN listings l ON l.owner_id = i.owner_id
           WHERE i.recipient_id = ? AND i.expires_at > ? ORDER BY i.expires_at DESC`, user.id, Date.now());
+        const invitations = [];
+        for (const { listing_owner, ...invitation } of rows) {
+          if (listing_owner === null) {
+            const host = p2p.host(invitation.owner_id);
+            if (!host) continue;
+            invitation.name = host.name;
+          }
+          invitations.push(invitation);
+        }
         return respond(response, 200, { invitations });
       }
       const dismissInvite = /^DELETE \/game-invites\/(\d+)$/.exec(route);
@@ -961,12 +1150,13 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       }
       if (route === 'POST /join-tickets/consume') {
         const body = await readBody(request);
-        if (!consumeJoinTicket(user.id, body.ticket)) fail(403, 'Invalid or expired join ticket');
-        return respond(response, 200, { ok: true });
+        const guestId = consumeJoinTicket(user.id, body.ticket);
+        if (!guestId) fail(403, 'Invalid or expired join ticket');
+        return respond(response, 200, { ok: true, guest_id: guestId });
       }
       if (route === 'POST /servers/mine/invites') {
         const listing = query('SELECT 1 FROM listings WHERE owner_id = ?', user.id);
-        if (!listing) fail(404, 'Host a game before inviting friends');
+        if (!listing && !p2p.host(user.id)) fail(404, 'Host a game before inviting friends');
         const body = await readBody(request);
         const target = query('SELECT id FROM users WHERE username = ?', cleanName(body.username));
         if (!target || !areFriends(user.id, target.id)) fail(404, 'Friend not found');
@@ -977,7 +1167,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         return respond(response, 201, { ok: true, expires_at: new Date(expiresAt).toISOString() });
       }
       if (route === 'PUT /servers/mine/members') {
-        if (!query('SELECT 1 FROM listings WHERE owner_id = ?', user.id)) fail(404, 'Game not found');
+        if (!query('SELECT 1 FROM listings WHERE owner_id = ?', user.id) && !p2p.host(user.id)) fail(404, 'Game not found');
         const body = await readBody(request);
         if (!Array.isArray(body.user_ids) || body.user_ids.length > 7 || body.user_ids.some(id => !Number.isSafeInteger(id) || id < 1 || id === user.id)
             || new Set(body.user_ids).size !== body.user_ids.length) fail(400, 'Provide up to seven distinct player IDs');
@@ -1020,6 +1210,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         return respond(response, 200, { ok: true });
       }
       if (route === 'DELETE /servers/mine') {
+        p2p.removeHost(user.id);
         run('DELETE FROM listings WHERE owner_id = ?', user.id);
         run('DELETE FROM game_invites WHERE owner_id = ?', user.id);
         run('DELETE FROM game_members WHERE owner_id = ?', user.id);
@@ -1087,6 +1278,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         if (!room || Number(room.ownerId ?? room.owner_id) !== user.id || !await backend.removeRoom(removeRoom[1], user.id)) fail(404, 'Relay room not found');
         const deleted = run('DELETE FROM listings WHERE owner_id = ? AND relay_room_id = ?', user.id, room.id);
         if (deleted.changes) {
+          p2p.removeHost(user.id);
           run('DELETE FROM game_invites WHERE owner_id = ?', user.id);
           run('DELETE FROM game_members WHERE owner_id = ?', user.id);
           run('DELETE FROM join_tickets WHERE owner_id = ?', user.id);
@@ -1102,7 +1294,17 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
     }
   });
   server.relay = relay;
+  server.p2p = p2p;
+  server.networkStatus = networkStatus;
+  const closeServer = server.close;
+  server.close = function (...args) {
+    // Release long polls before http.Server waits for active requests to finish.
+    p2p.close();
+    return closeServer.apply(this, args);
+  };
   server.on('close', () => {
+    p2p.close();
+    networkStatus.close();
     clearInterval(presenceExpiryTimer);
     clearInterval(listingExpiryTimer);
     for (const clients of eventClients.values()) for (const client of clients) {

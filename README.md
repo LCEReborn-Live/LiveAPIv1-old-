@@ -53,6 +53,8 @@ Copy `deploy/lcereborn-live.env.example` as a starting point for deployment conf
 | `LIVE_DB` | `data/live.db` | SQLite database path |
 | `LIVE_WEB_ORIGINS` | empty | Comma-separated browser origins allowed by CORS |
 | `LIVE_TRUST_PROXY` | `0` | Trust forwarded client IP headers when behind a configured proxy |
+| `LIVE_NETWORK_ADMIN_TOKEN` | empty (disabled) | Independent secret of at least 32 characters for `GET /v1/admin/network` |
+| `LIVE_P2P_STUN_SERVERS` | Google STUN endpoints | Comma-separated `stun:` URLs used for direct ICE; empty disables external STUN |
 | `LIVE_RELAY_ENABLED` | `0` | Enable the optional TCP relay |
 | `LIVE_RELAY_PUBLIC_HOST` | API host | Public relay hostname or address |
 | `LIVE_RELAY_CONTROL_PORT` | `8081` | Relay control port |
@@ -77,6 +79,17 @@ The API includes endpoints for health checks, account sessions and browser devic
 The `deploy/` directory contains examples for running the service under systemd and placing Caddy in front of it. Review and edit the example files for your host before installing them. Keep production environment files, database files, and TLS private keys outside the repository.
 
 For room, connection and traffic diagnostics, see [relay and connection logs](docs/relay-observability.md).
+
+The PC bridge can negotiate a direct ICE/DTLS/SCTP connection before falling back
+to the existing relay. Signaling and permission checks use the API; direct game
+traffic does not. Hosts can inspect `GET /v1/servers/mine/connections` with their
+normal session token. Operators can enable `GET /v1/admin/network` with the
+separate `LIVE_NETWORK_ADMIN_TOKEN` secret. Both views distinguish `direct_tcp`,
+`direct_p2p`, and `relay`, show per-connection byte counts and freshness, and
+exclude directory probes from active player totals. Direct measurements are
+labeled `host_report`; relay measurements are labeled `relay_observed`.
+See [the protocol and monitoring reference](docs/client-api.md) for the full
+response format and deployment considerations.
 
 ## Tests
 

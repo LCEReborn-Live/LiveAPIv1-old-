@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { discordHead, profileHead } from './discord-head.js';
 import { randomBytes, scrypt, createHash, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -628,17 +629,25 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
         ok: true, service: 'LCEReborn Live', relay: relay ? 'embedded' : 'disabled',
         online_users: Number(query('SELECT COUNT(*) AS count FROM users WHERE last_seen >= ?', Date.now() - PRESENCE_MS).count)
       });
-      const cosmeticFile = /^\/users\/(\d+)\/(skin|cape)$/.exec(path);
+      if ((request.method === 'GET' || request.method === 'HEAD') && path.startsWith('/discord/head/')) {
+        const head = discordHead(path.slice('/discord/head/'.length));
+        if (!head) return respond(response, 400, { error: 'Invalid face pixels' });
+        response.writeHead(200, { 'content-type': 'image/png', 'content-length': head.length,
+          'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        return response.end(request.method === 'HEAD' ? undefined : head);
+      }
+      const cosmeticFile = /^\/users\/(\d+)\/(skin|cape|head)$/.exec(path);
       if (request.method === 'GET' && cosmeticFile) {
         const userId = routeId(cosmeticFile[1]);
-        const column = cosmeticFile[2] === 'skin' ? 'skin_png' : 'cape_png';
+        const column = cosmeticFile[2] === 'cape' ? 'cape_png' : 'skin_png';
         const item = query(`SELECT ${column} AS data FROM user_cosmetics WHERE user_id = ?`, userId);
         if (!item?.data) fail(404, 'Cosmetic not found');
+        const image = cosmeticFile[2] === 'head' ? profileHead(item.data) : item.data;
         response.writeHead(200, {
           'content-type': 'image/png', 'cache-control': 'public, max-age=60',
           'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff'
         });
-        return response.end(item.data);
+        return response.end(image);
       }
       if (route === 'POST /accounts') {
         const body = await readBody(request);

@@ -7,5 +7,10 @@
     "start": "node src/server.js",
     "test": "node --test test/*.test.js"
   },
-  "engines": { "node": ">=22.13.0" }
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "pngjs": "7.0.0"
+  }
 }

@@ -23,6 +23,16 @@
     .gallery-cell {
       border: 2px solid white;
     }
+    .gallery-cell > .live-gallery-brand {
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      gap: 4px;
+      background: #202a2b;
+      color: white;
+      font-size: 16px;
+      text-shadow: none;
+    }
     .flickity-viewport {
       -webkit-transform: translateZ(0);
       transform: translateZ(0);
@@ -391,7 +401,7 @@
     <div class="layout">
       <main class="main">
               <div class="gallery js-flickity" data-flickity-options='{"autoPlay": 3500, "wrapAround": true}' style="filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.5));">
-            <div class="gallery-cell"><a href="/downloads/"><img class="live-gallery-image" src="/assets/live-banner.png" alt="Download LCEReborn Live"></a></div>
+            <div class="gallery-cell"><a class="live-gallery-brand" href="/downloads/" aria-label="Download LCEReborn Live"><img src="/favicon.svg?v=4" width="108" height="108" alt=""><span>LCEReborn Live</span></a></div>
             <div class="gallery-cell"><a href="/assets/gameplay-sunlit-courtyard.webp"><img class="live-gallery-image" src="/assets/gameplay-sunlit-courtyard.webp" alt="Sunlight through stone arches over a courtyard"></a><gallerysubtitle>Sunlit courtyard</gallerysubtitle></div>
             <div class="gallery-cell"><a href="/assets/gameplay-plains-village.webp"><img class="live-gallery-image" src="/assets/gameplay-plains-village.webp" alt="A plains village viewed from above"></a><gallerysubtitle>Plains village</gallerysubtitle></div>
             <div class="gallery-cell"><a href="/assets/gameplay-panda.webp"><img class="live-gallery-image" src="/assets/gameplay-panda.webp" alt="A panda in front of Village and Pillage workstations"></a><gallerysubtitle>Panda</gallerysubtitle></div>

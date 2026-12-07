@@ -51,6 +51,7 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
   let closed = false;
   let transportClosed = false;
   let closeError;
+  let disconnectTimer;
   let pair;
   let maxChunk = CHUNK_BYTES;
   let maxMessage = CHUNK_BYTES;
@@ -97,6 +98,7 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
   function release(error) {
     if (closed) return;
     closed = true;
+    clearTimeout(disconnectTimer);
     closeError = error ?? new Error('RTC peer closed');
     if (!readySettled) {
       readySettled = true;
@@ -466,10 +468,24 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
       if (closed) return;
       const current = String(state).toLowerCase();
       diagnostic('rtc_state', { state: current });
-      if (current === 'failed' || current === 'disconnected') fail(Object.assign(new Error(`RTC connection ${current}`), { code: current === 'failed' ? 'p2p_rtc_failed' : 'p2p_rtc_disconnected' }));
-      else if (current === 'closed') nativeClosed();
-      else if (current === 'connected' && opened) {
-        try { inspectPair(true); } catch (error) { fail(error); }
+      if (current === 'failed') {
+        fail(Object.assign(new Error('RTC connection failed'), { code: 'p2p_rtc_failed' }));
+      } else if (current === 'disconnected') {
+        // Native ICE state and DataChannel callbacks are queued independently.
+        // Give buffered FIN/ACK callbacks and transient ICE changes time to settle.
+        if (localFinAck && remoteFin && remoteFinAckSent) return nativeClosed();
+        disconnectTimer ??= setTimeout(() => {
+          if (localFinAck && remoteFin && remoteFinAckSent) nativeClosed();
+          else fail(Object.assign(new Error('RTC connection disconnected'), { code: 'p2p_rtc_disconnected' }));
+        }, 1000);
+        disconnectTimer.unref?.();
+      } else if (current === 'closed') nativeClosed();
+      else if (current === 'connected') {
+        clearTimeout(disconnectTimer);
+        disconnectTimer = undefined;
+        if (opened) {
+          try { inspectPair(true); } catch (error) { fail(error); }
+        }
       }
     });
     if (initiator) attach(pc.createDataChannel(LABEL, { unordered: false }));

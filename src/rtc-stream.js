@@ -28,7 +28,7 @@ function hasRelayCandidate(value) {
  * are not delivery acknowledgements: a small application credit window also
  * bounds incoming data while the local TCP consumer is paused.
  */
-export async function createRtcPeer({ initiator, iceServers = [], onSignal, onControl = () => {}, onError = () => {}, rtc } = {}) {
+export async function createRtcPeer({ initiator, iceServers = [], onSignal, onControl = () => {}, onError = () => {}, onDiagnostic = () => {}, rtc } = {}) {
   if (typeof initiator !== 'boolean' || typeof onSignal !== 'function'
       || typeof onControl !== 'function' || typeof onError !== 'function') {
     throw new TypeError('Invalid RTC peer callbacks or initiator');
@@ -42,6 +42,9 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
   const native = imported.default ?? imported;
   if (typeof native.PeerConnection !== 'function') throw new TypeError('RTC addon has no PeerConnection');
 
+  const diagnostic = (event, fields) => { try { onDiagnostic(event, fields); } catch {} };
+  const candidateType = candidate => /(?:^|\s)typ\s+(host|srflx|prflx|relay)(?:\s|$)/i.exec(candidate)?.[1]?.toLowerCase() || 'unknown';
+  const safeType = value => ({ host: 'host', srflx: 'srflx', prflx: 'prflx', 'server-reflexive': 'srflx', 'peer-reflexive': 'prflx' }[String(value).toLowerCase()] || 'unknown');
   let pc;
   let channel;
   let opened = false;
@@ -202,6 +205,7 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
         !directTypes.has(String(candidate.type).toLowerCase()))) {
         throw new Error('RTC selected a relay or unknown candidate');
       }
+      if (!pair) diagnostic('selected_pair', { local_type: safeType(selected.local.type), remote_type: safeType(selected.remote.type) });
       pair = selected;
     } else if (required) {
       throw new Error('RTC has no verified direct candidate pair');
@@ -382,6 +386,7 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
           maxMessage = maximum;
           maxChunk = Math.min(CHUNK_BYTES, maximum);
           opened = true;
+          diagnostic('datachannel_open', {});
           scheduleCredit();
           pump();
           readySettled = true;
@@ -418,6 +423,7 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
         if (remoteCandidates.has(key)) return;
         if (remoteCandidates.size >= SIGNAL_LIMIT) throw new Error('Too many RTC candidates');
         remoteCandidates.add(key);
+        diagnostic('remote_candidate', { type: candidateType(message.candidate), count: remoteCandidates.size });
         const candidate = { candidate: message.candidate, mid: message.mid };
         if (remoteDescription) pc.addRemoteCandidate(candidate.candidate, candidate.mid);
         else pendingCandidates.push(candidate);
@@ -449,13 +455,17 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
       if (localCandidates.has(key)) return;
       if (localCandidates.size >= SIGNAL_LIMIT) { fail(new Error('Too many local RTC candidates')); return; }
       localCandidates.add(key);
+      diagnostic('local_candidate', { type: candidateType(candidate), count: localCandidates.size });
       invoke(onSignal, { type: 'candidate', candidate, mid });
     });
     pc.onDataChannel(attach);
+    pc.onGatheringStateChange?.(state => diagnostic('gathering_state', { state: String(state).toLowerCase() }));
+    pc.onIceStateChange?.(state => diagnostic('ice_state', { state: String(state).toLowerCase() }));
     pc.onStateChange(state => {
       if (closed) return;
       const current = String(state).toLowerCase();
-      if (current === 'failed' || current === 'disconnected') fail(new Error(`RTC connection ${current}`));
+      diagnostic('rtc_state', { state: current });
+      if (current === 'failed' || current === 'disconnected') fail(Object.assign(new Error(`RTC connection ${current}`), { code: current === 'failed' ? 'p2p_rtc_failed' : 'p2p_rtc_disconnected' }));
       else if (current === 'closed') nativeClosed();
       else if (current === 'connected' && opened) {
         try { inspectPair(true); } catch (error) { fail(error); }

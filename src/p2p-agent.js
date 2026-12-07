@@ -1,6 +1,26 @@
 import net from 'node:net';
 import { createRtcPeer } from './rtc-stream.js';
 
+ // Diagnostic events contain only locally generated categories, status codes and
+ // timings. Never pass SDP, candidate addresses, tokens or raw error messages.
+export function networkDebug(event, fields = {}) {
+  if (process.env.LIVE_P2P_DEBUG !== '1') return;
+  const safe = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (typeof value === 'number' && Number.isFinite(value)) safe[key] = value;
+    else if (typeof value === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(value)) safe[key] = value;
+  }
+  console.info('[live-network] ' + JSON.stringify({ time: new Date().toISOString(), event, ...safe }));
+}
+export function networkFailureCode(error, fallback = 'p2p_failed') {
+  if (Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599)
+    return 'p2p_http_' + error.status;
+  if (typeof error?.code === 'string' && /^p2p_[a-z0-9_]{1,59}$/.test(error.code)) return error.code;
+  if (error?.name === 'TimeoutError') return 'p2p_timeout';
+  return fallback;
+}
+
+
 const delay = (ms, signal) => new Promise(resolve => {
   if (signal?.aborted) return resolve();
   const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
@@ -79,6 +99,8 @@ class Negotiation {
   constructor({ id, role, request, iceServers, peerFactory, onControl, signal, timeoutMs = 12000 }) {
     this.id = id;
     this.role = role;
+    this.started = Date.now();
+    networkDebug('negotiation_started', { role, stun_count: iceServers.length, timeout_ms: timeoutMs });
     this.request = request;
     this.queue = [];
     this.earlyCandidates = [];
@@ -105,11 +127,13 @@ class Negotiation {
     try {
       this.peer = await peerFactory({ initiator: this.role === 'guest', iceServers,
         onSignal: message => this.enqueue(message), onControl,
+        onDiagnostic: (event, fields) => networkDebug(event, { ...fields, role: this.role, elapsed_ms: Date.now() - this.started }),
         onError: error => this.close(error instanceof Error ? error : new Error(String(error))) });
       this.peer.stream.on('error', () => {});
       if (this.closed) { this.peer.close(); throw new Error('P2P attempt cancelled'); }
       void this.poll();
       await Promise.race([this.peer.ready, this.failure]);
+      networkDebug('rtc_ready', { role: this.role, elapsed_ms: Date.now() - this.started });
       return this.peer.stream;
     } catch (error) { this.close(error); throw error; }
   }
@@ -142,6 +166,7 @@ class Negotiation {
         for (let attempt = 0; attempt < 2; ++attempt) {
           try {
             await this.request('POST', `/p2p/${this.id}/signals`, { role: this.role, messages: batch }, this.controller.signal, 3000);
+            networkDebug('signal_sent', { role: this.role, count: batch.length, elapsed_ms: Date.now() - this.started });
             lastError = null;
             break;
           } catch (error) {
@@ -176,6 +201,7 @@ class Negotiation {
   connected() {
     if (this.closed) throw new Error('P2P attempt already closed');
     this.finished = true;
+    networkDebug('negotiation_ready', { role: this.role, elapsed_ms: Date.now() - this.started });
     clearTimeout(this.timer);
     this.controller.abort();
     this.externalSignal?.removeEventListener('abort', this.abort);
@@ -186,6 +212,7 @@ class Negotiation {
   close(error = new Error('P2P connection closed')) {
     if (this.closed) return;
     this.closed = true;
+    if (!this.finished) networkDebug('negotiation_failed', { role: this.role, reason: networkFailureCode(error), elapsed_ms: Date.now() - this.started });
     clearTimeout(this.timer);
     this.controller.abort();
     this.externalSignal?.removeEventListener('abort', this.abort);
@@ -224,7 +251,7 @@ export async function connectP2P({ apiUrl, token, ownerId, capability, signal, t
 }
 
 export async function startP2PHost({ apiUrl, token, name, visibility, matchmaking, gamePort,
-  peerFactory = createRtcPeer, fetchImpl = fetch, reporter, timeoutMs = 15000, drainTimeoutMs = 30000 }) {
+  peerFactory = createRtcPeer, fetchImpl = fetch, reporter, timeoutMs = 22000, drainTimeoutMs = 30000 }) {
   if (!await p2pAvailable(peerFactory)) return null;
   const request = apiRequest(apiUrl, token, fetchImpl);
   const metadata = { version: 1, name, visibility, matchmaking };
@@ -267,6 +294,7 @@ export async function startP2PHost({ apiUrl, token, name, visibility, matchmakin
       session.controller.abort();
       game.resume();
       stream.resume();
+      networkDebug('host_game_ready', { elapsed_ms: Date.now() - session.started });
       console.log('Live transport: direct_p2p connected');
     } catch (error) {
       try { session?.peer?.sendControl({ type: 'error' }); } catch {}

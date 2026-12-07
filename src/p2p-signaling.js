@@ -63,6 +63,7 @@ export class P2PSignaling {
       this.options[key] = options[key];
     }
     this.iceServers = iceServers(options.iceServers);
+    if (process.env.LIVE_P2P_DEBUG === '1') console.info('[live-network] ' + JSON.stringify({ event: 'signaling_config', stun_count: this.iceServers.length, attempt_ttl_ms: this.options.attemptTtlMs, host_lease_ms: this.options.hostLeaseMs }));
     this.allowed = allowed;
     this.hosts = new Map();
     this.attempts = new Map();

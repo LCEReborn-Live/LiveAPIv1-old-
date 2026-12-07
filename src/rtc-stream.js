@@ -115,10 +115,15 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
     finish?.(closeError);
     // Do not destroy native callback holders while executing one of them, and
     // never call the addon's process-wide cleanup() for an individual peer.
-    setImmediate(() => {
+    const closeNative = () => {
       try { channel?.close(); } catch { /* Already closed. */ }
       try { pc?.close(); } catch { /* Already closed. */ }
-    });
+    };
+    if (!error && localFinAck && remoteFinAckSent && !transportClosed) {
+      // An empty JS/native queue means SCTP accepted the last FIN ACK. Keep
+      // the native transport alive briefly so it can deliver and retransmit it.
+      setTimeout(closeNative, 1000).unref?.();
+    } else setImmediate(closeNative);
   }
 
   class RtcStream extends Duplex {

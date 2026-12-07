@@ -104,11 +104,21 @@ try {
     reportIntervalMs: 200, openPort: async () => { throw new Error('No router mapping in verification'); } });
   assert.ok(host.room && host.p2p);
   phase = 'matchmaking';
-  const servers = await request('/servers', { token: guest.token });
-  assert.equal(servers.status, 200);
-  const listing = servers.data.servers.find(row => row.owner_id === owner.id);
-  assert.ok(listing?.relay?.tls && listing.p2p?.route_commit === 1);
+  let listing;
+  for (let i = 0; i < 15; ++i) {
+    const servers = await request('/servers', { token: guest.token });
+    assert.equal(servers.status, 200);
+    listing = servers.data.servers.find(row => row.owner_id === owner.id);
+    if (listing?.relay && listing.p2p?.route_commit === 1) break;
+    // The directory exposes a relay only after its control socket connects.
+    await delay(300);
+  }
+  assert.ok(listing);
   assert.deepEqual(listing.matchmaking, matchmaking);
+  phase = 'relay publication';
+  assert.equal(Boolean(listing.relay?.tls), true);
+  phase = 'P2P capability';
+  assert.equal(listing.p2p?.route_commit, 1);
   phase = 'P2P';
   const bytes = 64 * 1024;
   peer = await connectP2P({ apiUrl, token: guest.token, ownerId: owner.id,

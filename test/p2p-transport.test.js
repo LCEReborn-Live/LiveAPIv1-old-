@@ -91,7 +91,7 @@ async function fixture({ relay = true, direct = false, peerFactory = nativeFacto
     p2pConnect: options => connectP2P({ ...options, peerFactory, timeoutMs: 3000 }), ...joinOptions });
   const player = net.connect({ host: '127.0.0.1', port: bridge.address().port });
   player.on('error', () => {}); await once(player, 'connect');
-  return { api, get, player, bridge, async cleanup() {
+  return { api, apiUrl, guestToken, get, player, bridge, proxyPort, async cleanup() {
     player.destroy();
     await close(bridge);
     await host.stop();
@@ -280,3 +280,37 @@ test('retiring a P2P directory listener preserves the game while explicit stop c
     assert.equal(f.player.destroyed, true);
   } finally { await f.cleanup(); }
 });
+
+
+test('prepared TCP and ICE routes open exactly one game socket when only ICE is committed',
+  { skip: !native, timeout: 12000 }, async () => {
+    let gameSockets = 0;
+    const f = await fixture({ direct: true, onGame: socket => { ++gameSockets; socket.pipe(socket); } });
+    let direct, peer;
+    try {
+      // Leave the fixture's game bridge idle and prepare both routes explicitly.
+      f.player.destroy();
+      const listing = (await f.get('/servers')).servers[0];
+      assert.equal(listing.p2p.route_commit, 1);
+      const response = await fetch(`${f.apiUrl}/v1/servers/${listing.owner_id}/join-ticket`,
+        { method: 'POST', headers: { authorization: 'Bearer ' + f.guestToken } });
+      assert.equal(response.status, 201);
+      const { ticket } = await response.json();
+      direct = net.connect(f.proxyPort, '127.0.0.1');
+      await once(direct, 'connect');
+      const ready = once(direct, 'data');
+      direct.write(JSON.stringify({ ticket, ready: 1, route_commit: 1 }) + '\n');
+      assert.equal(JSON.parse((await ready)[0]).route_commit, 1);
+      peer = await connectP2P({ apiUrl: f.apiUrl, token: f.guestToken, ownerId: listing.owner_id,
+        capability: listing.p2p, peerFactory: nativeFactory, timeoutMs: 4000, defer: true });
+      assert.equal(gameSockets, 0);
+      direct.destroy();
+      await peer.activate(AbortSignal.timeout(2500));
+      await echo(peer.stream, 8192);
+      assert.equal(gameSockets, 1);
+    } finally {
+      direct?.destroy();
+      peer?.close();
+      await f.cleanup();
+    }
+  });

@@ -33,7 +33,7 @@ test('ICE wins while a published TCP route is stuck waiting for READY', { timeou
   const api = http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/v1/servers') res.end(JSON.stringify({ servers: [{
-      owner: 'host', owner_id: 1, direct_ticketed: true, p2p: { version: 1, host_id: 'a'.repeat(32) },
+      owner: 'host', owner_id: 1, direct_ticketed: true, p2p: { version: 1, route_commit: 1, host_id: 'a'.repeat(32) },
       direct: { address: '127.0.0.1', port: directPort },
       relay: { address: '127.0.0.1', port: relayPort }
     }] }));

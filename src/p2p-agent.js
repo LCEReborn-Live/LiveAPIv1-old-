@@ -41,10 +41,23 @@ export function apiRequest(apiUrl, token, fetchImpl = fetch) {
   };
 }
 
+async function checkP2PAddon(peerFactory) {
+  if (peerFactory !== createRtcPeer) return;
+  try {
+    const addon = await import('node-datachannel');
+    if (typeof (addon.default ?? addon).PeerConnection !== 'function')
+      throw Object.assign(new Error(), { code: 'invalid_exports' });
+  } catch (error) {
+    const details = ['ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'ERR_DLOPEN_FAILED', 'invalid_exports'];
+    const reason = details.includes(error.code) ? error.code : 'native_load_failed';
+    throw Object.assign(new Error(`node-datachannel could not load (${reason})`),
+      { code: 'p2p_addon_unavailable' });
+  }
+}
+
 export async function p2pAvailable(peerFactory = createRtcPeer) {
   if (process.env.LIVE_P2P === '0') return false;
-  if (peerFactory !== createRtcPeer) return true;
-  try { await import('node-datachannel'); return true; }
+  try { await checkP2PAddon(peerFactory); return true; }
   catch { return false; }
 }
 
@@ -104,6 +117,7 @@ class Negotiation {
     this.request = request;
     this.queue = [];
     this.earlyCandidates = [];
+    this.rtcPhase = 'p2p_signaling_timeout';
     this.sequence = 0;
     this.sending = false;
     this.descriptionSent = false;
@@ -112,10 +126,11 @@ class Negotiation {
     this.controller = new AbortController();
     this.failure = new Promise((_, reject) => { this.reject = reject; });
     this.failure.catch(() => {});
-    this.abort = () => this.close(Object.assign(new Error('P2P attempt cancelled'), { code: 'p2p_cancelled' }));
+    this.abort = () => this.close(signal.reason?.name === 'TimeoutError'
+      ? this.timeoutError() : signal.reason || new Error('P2P attempt cancelled'));
     this.externalSignal = signal;
     signal?.addEventListener('abort', this.abort, { once: true });
-    this.timer = setTimeout(() => this.close(Object.assign(new Error('P2P connection timed out'), { code: 'p2p_timeout' })), timeoutMs);
+    this.timer = setTimeout(() => this.close(this.timeoutError()), timeoutMs);
     // Cancellation must also cover asynchronous addon/factory initialization.
     // initialize() closes any peer that finishes creating after cancellation.
     this.ready = Promise.race([this.initialize(iceServers, peerFactory, onControl), this.failure]);
@@ -123,11 +138,21 @@ class Negotiation {
     if (signal?.aborted) this.abort();
   }
 
+  timeoutError() {
+    return Object.assign(new Error('P2P connection timed out'), { code: this.rtcPhase });
+  }
+
   async initialize(iceServers, peerFactory, onControl) {
     try {
       this.peer = await peerFactory({ initiator: this.role === 'guest', iceServers,
         onSignal: message => this.enqueue(message), onControl,
-        onDiagnostic: (event, fields) => networkDebug(event, { ...fields, role: this.role, elapsed_ms: Date.now() - this.started }),
+        onDiagnostic: (event, fields) => {
+          if (event === 'remote_description') this.rtcPhase = 'p2p_ice_timeout';
+          if (event === 'ice_state' && ['connected', 'completed'].includes(fields.state)) this.rtcPhase = 'p2p_dtls_timeout';
+          if (event === 'rtc_state' && fields.state === 'connected') this.rtcPhase = 'p2p_datachannel_timeout';
+          if (event === 'datachannel_open') this.rtcPhase = 'p2p_host_ready_timeout';
+          networkDebug(event, { ...fields, role: this.role, elapsed_ms: Date.now() - this.started });
+        },
         onError: error => this.close(error instanceof Error ? error : new Error(String(error))) });
       this.peer.stream.on('error', () => {});
       if (this.closed) { this.peer.close(); throw new Error('P2P attempt cancelled'); }
@@ -206,7 +231,6 @@ class Negotiation {
     this.controller.abort();
     this.externalSignal?.removeEventListener('abort', this.abort);
     this.queue.length = this.earlyCandidates.length = 0;
-    void this.request('DELETE', `/p2p/${this.id}`, undefined, undefined, 3000).catch(() => {});
   }
 
   close(error = new Error('P2P connection closed')) {
@@ -218,11 +242,17 @@ class Negotiation {
     this.externalSignal?.removeEventListener('abort', this.abort);
     this.peer?.close(error);
     this.reject(error);
+    if (!this.finished || this.role === 'guest') this.release();
+  }
+
+  release() {
+    if (this.released) return;
+    this.released = true;
     void this.request('DELETE', `/p2p/${this.id}`, undefined, undefined, 3000).catch(() => {});
   }
 }
 
-export async function connectP2P({ apiUrl, token, ownerId, capability, signal, timeoutMs = 12000,
+export async function connectP2P({ apiUrl, token, ownerId, capability, signal, timeoutMs = 12000, defer = false,
   peerFactory = createRtcPeer, fetchImpl = fetch }) {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new TypeError('Invalid P2P timeout');
   const deadline = Date.now() + timeoutMs;
@@ -232,32 +262,64 @@ export async function connectP2P({ apiUrl, token, ownerId, capability, signal, t
     throw Object.assign(new Error('P2P is unavailable'), { code: 'p2p_unavailable' });
   signal.throwIfAborted();
   const request = apiRequest(apiUrl, token, fetchImpl);
-  const attempt = await request('POST', `/servers/${ownerId}/p2p`, { version: 1, host_id: capability.host_id }, signal,
+  const attempt = await request('POST', `/servers/${ownerId}/p2p`, { version: 1, host_id: capability.host_id,
+    ...(defer && capability.route_commit === 1 ? { route_commit: 1 } : {}) }, signal,
     Math.max(1, Math.min(3000, deadline - Date.now())));
-  let resolveReady, rejectReady;
+  let resolvePrepared, resolveReady, rejectReady;
+  const prepared = new Promise(resolve => { resolvePrepared = resolve; });
   const gameReady = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
   gameReady.catch(() => {});
   const session = new Negotiation({ id: attempt.id, role: 'guest', request, iceServers: attempt.ice_servers || [], peerFactory,
     timeoutMs: Math.max(1, deadline - Date.now()), signal, onControl: message => {
-      if (message?.type === 'ready') resolveReady();
+      if (message?.type === 'prepared' && attempt.route_commit === 1) resolvePrepared();
+      else if (message?.type === 'ready') resolveReady();
       else if (message?.type === 'error') rejectReady(Object.assign(new Error('Host game is unavailable'), { code: 'p2p_host_unavailable' }));
     } });
   try {
     const stream = await session.ready;
-    await Promise.race([gameReady, session.failure]);
+    await Promise.race([attempt.route_commit === 1 ? prepared : gameReady, gameReady, session.failure]);
     session.connected();
-    return { stream, id: attempt.id, close: () => session.close(), selectedPair: () => session.peer.selectedPair() };
+    const activate = attempt.route_commit === 1 ? async signal => {
+      const abort = () => session.close(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      try {
+        signal.throwIfAborted();
+        session.peer.sendControl({ type: 'commit' });
+        await Promise.race([gameReady, session.failure]);
+        session.release();
+      } finally { signal.removeEventListener('abort', abort); }
+    } : undefined;
+    if (!activate) session.release();
+    return { stream, id: attempt.id, activate, close: () => session.close(), selectedPair: () => session.peer.selectedPair() };
   } catch (error) { session.close(error); throw error; }
 }
 
 export async function startP2PHost({ apiUrl, token, name, visibility, matchmaking, gamePort,
   peerFactory = createRtcPeer, fetchImpl = fetch, reporter, timeoutMs = 22000, drainTimeoutMs = 30000 }) {
-  if (!await p2pAvailable(peerFactory)) return null;
+  if (process.env.LIVE_P2P === '0') {
+    console.warn('Live P2P disabled by LIVE_P2P=0');
+    return null;
+  }
+  await checkP2PAddon(peerFactory);
   const request = apiRequest(apiUrl, token, fetchImpl);
-  const metadata = { version: 1, name, visibility, matchmaking };
+  let metadata = { version: 1, name, visibility, matchmaking, route_commit: 1 };
+  const register = async signal => {
+    try { return await request('PUT', '/p2p/host', metadata, signal); }
+    catch (error) {
+      if (error.status !== 400 || !metadata.route_commit) throw error;
+      metadata = { version: 1, name, visibility, matchmaking };
+      return request('PUT', '/p2p/host', metadata, signal);
+    }
+  };
   let registration;
-  try { registration = await request('PUT', '/p2p/host', metadata); }
-  catch (error) { if ([404, 405, 501].includes(error.status)) return null; throw error; }
+  try { registration = await register(); }
+  catch (error) {
+    if ([404, 405, 501].includes(error.status)) {
+      console.warn(`Live P2P registration is unavailable on this API (HTTP ${error.status})`);
+      return null;
+    }
+    throw error;
+  }
   const controller = new AbortController();
   const sessions = new Map();
   const seen = new Set();
@@ -267,18 +329,31 @@ export async function startP2PHost({ apiUrl, token, name, visibility, matchmakin
   const handle = async (offer, generation) => {
     let session, game;
     try {
+      let commit;
+      const committed = new Promise(resolve => { commit = resolve; });
       session = new Negotiation({ id: offer.id, role: 'host', request, iceServers: generation.ice_servers || [],
-        peerFactory, onControl: () => {}, signal: controller.signal, timeoutMs });
+        peerFactory, onControl: message => { if (message?.type === 'commit') commit(); },
+        signal: controller.signal, timeoutMs });
       sessions.set(offer.id, session);
       const stream = await session.ready;
+      if (offer.route_commit === 1) {
+        stream.once('close', () => session.close());
+        session.peer.sendControl({ type: 'prepared' });
+        await Promise.race([committed, session.failure]);
+      }
+      if (session.closed || stream.destroyed) throw new Error('P2P peer closed');
       game = net.connect({ host: '127.0.0.1', port: gamePort, allowHalfOpen: true });
       game.pause();
       const gameTimer = setTimeout(() => game.destroy(new Error('Local game timed out')), 2000);
+      const peerClosed = () => game.destroy(new Error('P2P peer closed'));
+      stream.once('close', peerClosed);
       await new Promise((resolve, reject) => {
         game.once('connect', resolve);
         game.once('error', reject);
-        stream.once('close', () => reject(new Error('P2P peer closed')));
-      }).finally(() => clearTimeout(gameTimer));
+      }).finally(() => {
+        clearTimeout(gameTimer);
+        stream.removeListener('close', peerClosed);
+      });
       if (controller.signal.aborted || stream.destroyed) throw new Error('Host stopped');
       stream.pause();
       reporter?.track({ id: offer.id, guestId: offer.guest_id, route: 'direct_p2p', guest: stream, game });
@@ -292,6 +367,7 @@ export async function startP2PHost({ apiUrl, token, name, visibility, matchmakin
       session.finished = true;
       clearTimeout(session.timer);
       session.controller.abort();
+      session.externalSignal?.removeEventListener('abort', session.abort);
       game.resume();
       stream.resume();
       networkDebug('host_game_ready', { elapsed_ms: Date.now() - session.started });
@@ -334,7 +410,7 @@ export async function startP2PHost({ apiUrl, token, name, visibility, matchmakin
     catch (error) {
       if (error.status === 404 && !controller.signal.aborted && registration === generation) {
         try {
-          const recovered = await request('PUT', '/p2p/host', metadata, controller.signal);
+          const recovered = await register(controller.signal);
           if (controller.signal.aborted) return;
           registration = recovered;
           cursor = 0;

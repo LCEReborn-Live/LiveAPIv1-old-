@@ -138,7 +138,7 @@ export class P2PSignaling {
     this.removeHost(owner, hostId);
   }
 
-  create(owner, guest, hostId) {
+  create(owner, guest, hostId, routeCommit) {
     this.ensureOpen();
     this.sweep();
     owner = Number(owner);
@@ -158,9 +158,10 @@ export class P2PSignaling {
       expiresAt: Math.min(Date.now() + this.options.attemptTtlMs, host.expiresAt),
       host: [], guest: [] };
     this.attempts.set(id, attempt);
-    host.offers.push({ seq: ++host.cursor, id, guest_id: guest, expires_at: new Date(attempt.expiresAt).toISOString() });
+    const feature = routeCommit && host.routeCommit ? { route_commit: 1 } : {};
+    host.offers.push({ seq: ++host.cursor, id, guest_id: guest, expires_at: new Date(attempt.expiresAt).toISOString(), ...feature });
     this.wake(`host:${owner}`);
-    return { id, expires_at: new Date(attempt.expiresAt).toISOString(), ice_servers: [...this.iceServers] };
+    return { id, expires_at: new Date(attempt.expiresAt).toISOString(), ice_servers: [...this.iceServers], ...feature };
   }
 
   requireHost(owner, hostId) {

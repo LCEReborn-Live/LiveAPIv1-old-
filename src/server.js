@@ -727,14 +727,15 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       }
       if (route === 'PUT /p2p/host') {
         const body = await readBody(request);
-        p2pFields(body, ['version', 'host_id', 'name', 'visibility', 'matchmaking'], ['version', 'name']);
+        p2pFields(body, ['version', 'host_id', 'name', 'visibility', 'matchmaking', 'route_commit'], ['version', 'name']);
         if (body.version !== 1) fail(400, 'Unsupported P2P signaling version');
         if (typeof body.name !== 'string' || body.name.length < 1 || body.name.length > 64)
           fail(400, 'Server name must be 1–64 characters');
         const mode = visibility(body.visibility, 'friends');
         const matchmaking = validateMatchmaking(body.matchmaking);
         if (matchmaking.enabled && mode !== 'public') fail(400, 'Matchmaking games must be public');
-        const result = p2p.register(user.id, { name: body.name, visibility: mode, matchmaking }, body.host_id);
+        if (body.route_commit !== undefined && body.route_commit !== 1) fail(400, 'Invalid P2P route commit version');
+        const result = p2p.register(user.id, { name: body.name, visibility: mode, matchmaking, routeCommit: body.route_commit === 1 }, body.host_id);
         if (body.host_id === undefined && !query('SELECT 1 FROM listings WHERE owner_id = ?', user.id)) {
           // A standalone generation is a new world, including after lease expiry
           // or API restart. Grants from the previous world must not carry over.
@@ -759,9 +760,10 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
       const createP2P = /^POST \/servers\/(\d+)\/p2p$/.exec(route);
       if (createP2P) {
         const body = await readBody(request);
-        p2pFields(body, ['version', 'host_id']);
+        p2pFields(body, ['version', 'host_id', 'route_commit'], ['version', 'host_id']);
         if (body.version !== 1) fail(400, 'Unsupported P2P signaling version');
-        return respond(response, 201, p2p.create(routeId(createP2P[1]), user.id, body.host_id));
+        if (body.route_commit !== undefined && body.route_commit !== 1) fail(400, 'Invalid P2P route commit version');
+        return respond(response, 201, p2p.create(routeId(createP2P[1]), user.id, body.host_id, body.route_commit === 1));
       }
       const p2pSignals = /^(GET|POST) \/p2p\/([a-f0-9]{32})\/signals$/.exec(route);
       if (p2pSignals && p2pSignals[1] === 'POST') {
@@ -1107,7 +1109,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
           const direct = !isRelay && (row.updated_at > Date.now() - LISTING_MS || relayEndpoint)
             ? { address: row.address, port: row.port } : null;
           servers.push({ owner_id, ...listing, matchmaking, direct, relay: relayEndpoint,
-            ...(p2pHost ? { p2p: { version: 1, host_id: p2pHost.hostId } } : {}) });
+            ...(p2pHost ? { p2p: { version: 1, host_id: p2pHost.hostId, ...(p2pHost.routeCommit ? { route_commit: 1 } : {}) } } : {}) });
         }
         for (const [ownerId, host] of p2pHosts) {
           if (!canJoin(ownerId, user.id, host.visibility)) continue;
@@ -1115,7 +1117,7 @@ export function createApp(databasePath = resolve('data/live.db'), options = {}) 
           if (!owner) continue;
           servers.push({ owner_id: ownerId, owner: owner.username, name: host.name, visibility: host.visibility,
             address: null, port: null, updated_at: host.updatedAt, direct_ticketed: 0,
-            matchmaking: host.matchmaking, direct: null, relay: null, p2p: { version: 1, host_id: host.hostId } });
+            matchmaking: host.matchmaking, direct: null, relay: null, p2p: { version: 1, host_id: host.hostId, ...(host.routeCommit ? { route_commit: 1 } : {}) } });
         }
         return respond(response, 200, { servers });
       }

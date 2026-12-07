@@ -414,6 +414,7 @@ export async function createRtcPeer({ initiator, iceServers = [], onSignal, onCo
         }
         pc.setRemoteDescription(message.sdp, type);
         remoteDescription = { type, sdp: message.sdp };
+        diagnostic('remote_description', {});
         for (const candidate of pendingCandidates.splice(0)) pc.addRemoteCandidate(candidate.candidate, candidate.mid);
       } else if (message.type === 'candidate') {
         if (typeof message.candidate !== 'string' || message.candidate.length === 0

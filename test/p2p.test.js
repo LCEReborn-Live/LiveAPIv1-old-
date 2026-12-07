@@ -419,17 +419,36 @@ test('long polls wake, replay, abort and drain at shutdown without losing messag
 });
 
 test('attempt and host leases expire and revoked session tokens cannot receive delayed SDP', async t => {
-  const { server, call, users, register, attempt } = await fixture(t, { attemptTtlMs: 80, hostLeaseMs: 300, maxPollMs: 40 });
+  const { server, call, users, register, attempt } = await fixture(t);
   const host = (await register()).data;
   const session = (await attempt(host)).data;
-  await delay(100);
+  server.p2p.attempts.get(session.id).expiresAt = 0;
   assert.equal((await call('GET', `/p2p/${session.id}/signals?role=guest&wait=0`, undefined, users.Bob.token)).status, 404);
   const next = (await attempt(host)).data;
   const waiting = call('GET', `/p2p/${next.id}/signals?role=guest&wait=15000`, undefined, users.Bob.token);
   await until(() => server.p2p.waiters.size === 1);
   assert.equal((await call('DELETE', '/sessions', undefined, users.Bob.token)).status, 200);
   assert.equal((await waiting).status, 401);
-  await delay(220);
+  server.p2p.hosts.get(users.Alice.id).expiresAt = 0;
   assert.equal((await call('GET', '/servers', undefined, users.Alice.token)).data.servers.length, 0);
   assert.equal(server.p2p.attempts.size, 0);
+});
+
+
+test('route commit is advertised and enabled only for guests and hosts that opt in', async t => {
+  const { call, users, register, attempt } = await fixture(t);
+  const create = (host, token) => call('POST', `/servers/${users.Alice.id}/p2p`,
+    { version: 1, host_id: host.host_id, route_commit: 1 }, token);
+  const legacy = (await register()).data;
+  assert.equal((await create(legacy, users.Bob.token)).data.route_commit, undefined);
+  const host = (await register({ route_commit: 1 })).data;
+  const listing = (await call('GET', '/servers', undefined, users.Bob.token)).data.servers[0];
+  assert.equal(listing.p2p.route_commit, 1);
+  assert.equal((await attempt(host)).data.route_commit, undefined);
+  const modern = (await create(host, users.Bob.token)).data;
+  assert.equal(modern.route_commit, 1);
+  const offers = (await call('GET', `/p2p/host/offers?host_id=${host.host_id}&wait=0`, undefined, users.Alice.token)).data.offers;
+  assert.equal(offers[0].route_commit, undefined);
+  assert.equal(offers[1].id, modern.id);
+  assert.equal(offers[1].route_commit, 1);
 });

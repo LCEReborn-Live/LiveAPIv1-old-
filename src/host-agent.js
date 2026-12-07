@@ -49,13 +49,39 @@ export async function startHost({ apiUrl, token, name, visibility = 'friends', m
         try {
           const identity = await request('POST', '/join-tickets/consume', { ticket: hello.ticket });
           if (client.destroyed) return;
+          if (hello.ready === 1 && hello.route_commit === 1) {
+            client.write('{"ready":true,"route_commit":1}\n');
+            await new Promise((resolve, reject) => {
+              const finish = (error) => {
+                clearTimeout(wait);
+                client.removeListener('readable', read);
+                client.removeListener('close', closed);
+                if (error) reject(error); else resolve();
+              };
+              const read = () => {
+                const marker = client.read(1);
+                if (marker) finish(marker[0] === 1 ? null : new Error('Invalid direct route commit'));
+              };
+              const closed = () => finish(new Error('Direct peer closed'));
+              const wait = setTimeout(closed, 8000);
+              client.once('close', closed);
+              client.on('readable', read);
+              read();
+            });
+          }
+          if (client.destroyed) return;
           const game = net.connect({ host: '127.0.0.1', port: gamePort });
+          const cancel = () => game.destroy(new Error('Direct peer closed'));
+          client.once('close', cancel);
           game.pause();
           const timeout = setTimeout(() => game.destroy(new Error('Local game connection timed out')), 2000);
           await new Promise((done, reject) => {
             game.once('connect', done);
             game.once('error', reject);
-          }).finally(() => clearTimeout(timeout));
+          }).finally(() => {
+            clearTimeout(timeout);
+            client.removeListener('close', cancel);
+          });
           if (client.destroyed) { game.destroy(); return; }
           proxySockets.add(game);
           game.once('close', () => proxySockets.delete(game));
@@ -90,6 +116,7 @@ export async function startHost({ apiUrl, token, name, visibility = 'friends', m
   let p2p = null;
   let p2pDisabled = false;
   let p2pTask = null;
+  let p2pDiagnostic = '';
   function tryP2P() {
     if (stopped || p2p || p2pDisabled) return Promise.resolve();
     if (p2pTask) return p2pTask;
@@ -97,11 +124,19 @@ export async function startHost({ apiUrl, token, name, visibility = 'friends', m
       try {
         const candidate = await p2pFactory({ apiUrl, token, name, visibility, matchmaking, gamePort, reporter });
         if (stopped) { await candidate?.stop(); return; }
-        if (candidate) p2p = candidate;
-        else p2pDisabled = true; // Explicit opt-out, missing addon, or old API.
+        if (candidate) {
+          p2p = candidate;
+          if (p2pDiagnostic) console.warn('Live P2P is now advertised');
+        } else p2pDisabled = true; // Explicit opt-out or old API.
       } catch (error) {
         if ([400, 401, 403, 409, 422].includes(error.status)) p2pDisabled = true;
-        if (!stopped) console.log(`Direct P2P unavailable: ${error.message}${p2pDisabled ? '' : '; will retry'}`);
+        const detail = error.code === 'p2p_addon_unavailable' ? error.message
+          : error.status ? `HTTP ${error.status}` : 'signaling request failed';
+        const diagnostic = `Direct P2P unavailable: ${detail}${p2pDisabled ? '' : '; will retry'}`;
+        if (!stopped && p2pDiagnostic !== diagnostic) {
+          p2pDiagnostic = diagnostic;
+          console.warn(diagnostic);
+        }
       }
     })().finally(() => { p2pTask = null; });
     return p2pTask;

@@ -1,6 +1,6 @@
 <div align="center">
 
-# LCEReborn Live API
+# LCEReborn Live API (old)
 
 **The account, friends, presence, worlds, and relay service for LCEReborn Live.**
 
